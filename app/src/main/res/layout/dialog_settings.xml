@@ -25,7 +25,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="آدرس IP برد ESP32-C3 در شبکه Wi-Fi"
+        android:text="آدرس IP برد ESP32-C3"
         android:textColor="@color/text_secondary"
         android:textSize="12sp" />
 
@@ -41,7 +41,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="نام مدل Live API"
+        android:text="مدل سریع Gemini (پیشنهاد: gemini-3.5-flash-lite)"
         android:textColor="@color/text_secondary"
         android:textSize="12sp" />
 
@@ -49,24 +49,24 @@
         android:id="@+id/etModelName"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="gemini-4-live"
+        android:hint="gemini-3.5-flash-lite"
         android:inputType="text"
         android:textDirection="ltr"
         android:layout_marginBottom="12dp" />
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="نام صدا (Voice Name)"
-        android:textColor="@color/text_secondary"
-        android:textSize="12sp" />
-
-    <EditText
-        android:id="@+id/etVoiceName"
+    <CheckBox
+        android:id="@+id/cbFastLocal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Aoede"
-        android:inputType="text"
-        android:textDirection="ltr" />
+        android:text="اجرای فوری محلی برای فرمان‌های ساده (۰.۱ ثانیه، بدون اینترنت)"
+        android:textSize="13sp"
+        android:layout_marginBottom="6dp" />
+
+    <CheckBox
+        android:id="@+id/cbSpeakReply"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="خواندن پاسخ دستیار با صدای فارسی (TTS)"
+        android:textSize="13sp" />
 
 </LinearLayout>

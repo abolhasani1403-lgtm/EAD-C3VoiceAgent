@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_dark"
@@ -29,7 +30,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="دستیار صوتی خانه (C3)"
+                    android:text="دستیار صوتی خانه V2.0"
                     android:textColor="@color/text_primary"
                     android:textSize="20sp"
                     android:textStyle="bold" />
@@ -39,8 +40,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="آماده اتصال"
-                    android:textColor="@color/text_secondary"
+                    android:text="آماده — بدون نیاز به انتظار"
+                    android:textColor="@color/accent_green"
                     android:textSize="13sp" />
             </LinearLayout>
 
@@ -60,7 +61,6 @@
             android:orientation="horizontal"
             android:layout_marginBottom="14dp">
 
-            <!-- Light Card (GPIO 8 WS2812) -->
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -102,7 +102,6 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
-            <!-- AC Card (GPIO 10) -->
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
@@ -145,19 +144,19 @@
                 android:id="@+id/tvMicHint"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="برای شروع مکالمه زنده ضربه بزنید"
+                android:text="ضربه بزنید و فرمان فارسی بگویید"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp"
                 android:layout_marginBottom="14dp" />
 
-            <Button
+            <androidx.appcompat.widget.AppCompatButton
                 android:id="@+id/btnMicToggle"
-                android:layout_width="104dp"
-                android:layout_height="104dp"
+                android:layout_width="108dp"
+                android:layout_height="108dp"
                 android:background="@drawable/mic_btn_idle"
-                android:text="شروع"
+                android:text="بگو"
                 android:textColor="#FFFFFF"
-                android:textSize="16sp"
+                android:textSize="20sp"
                 android:textStyle="bold" />
 
             <LinearLayout
@@ -174,7 +173,7 @@
                     android:layout_weight="1"
                     android:background="@android:drawable/edit_text"
                     android:backgroundTint="#334155"
-                    android:hint="یا دستور متنی بنویسید..."
+                    android:hint="یا دستور محاوره‌ای بنویسید..."
                     android:textColor="#FFFFFF"
                     android:textColorHint="#94A3B8"
                     android:paddingHorizontal="12dp"
@@ -329,8 +328,8 @@
                 android:id="@+id/tvLog"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="120dp"
-                android:text="هنوز پیامی ثبت نشده است.\nابتدا از بخش تنظیمات، کلید Gemini API و IP برد ESP32-C3 را وارد کنید."
+                android:minHeight="130dp"
+                android:text="نسخه V2.0 آماده است.\nدکمه «بگو» را بزنید و فارسی صحبت کنید (مثلاً: چراغ رو قرمز کن، نور رو کم کن، هوا گرمه کولر رو بزن)."
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:lineSpacingExtra="4dp" />

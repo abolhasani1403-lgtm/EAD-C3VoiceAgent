@@ -11,9 +11,9 @@ public class Esp32Client {
 
     public Esp32Client() {
         httpClient = new OkHttpClient.Builder()
-                .connectTimeout(4, TimeUnit.SECONDS)
-                .readTimeout(4, TimeUnit.SECONDS)
-                .writeTimeout(4, TimeUnit.SECONDS)
+                .connectTimeout(3, TimeUnit.SECONDS)
+                .readTimeout(3, TimeUnit.SECONDS)
+                .writeTimeout(3, TimeUnit.SECONDS)
                 .build();
     }
 
@@ -42,7 +42,7 @@ public class Esp32Client {
 
     public JSONObject getStatus(String ipOrUrl) throws Exception {
         String base = normalizeBaseUrl(ipOrUrl);
-        if (base.isEmpty()) throw new Exception("ESP32 IP is not configured");
+        if (base.isEmpty()) throw new Exception("آدرس IP برد تنظیم نشده");
         return getJson(base + "/status");
     }
 
@@ -56,7 +56,7 @@ public class Esp32Client {
             Integer step
     ) throws Exception {
         String base = normalizeBaseUrl(ipOrUrl);
-        if (base.isEmpty()) throw new Exception("ESP32 IP is not configured");
+        if (base.isEmpty()) throw new Exception("آدرس IP برد تنظیم نشده");
 
         StringBuilder sb = new StringBuilder(base).append("/light?");
         boolean first = true;
@@ -82,7 +82,7 @@ public class Esp32Client {
 
     public JSONObject controlAc(String ipOrUrl, String state) throws Exception {
         String base = normalizeBaseUrl(ipOrUrl);
-        if (base.isEmpty()) throw new Exception("ESP32 IP is not configured");
+        if (base.isEmpty()) throw new Exception("آدرس IP برد تنظیم نشده");
         return getJson(base + "/ac?state=" + state);
     }
 }

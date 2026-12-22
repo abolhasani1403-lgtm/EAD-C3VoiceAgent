@@ -1,14 +1,20 @@
 package com.ead.c3voiceagent;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
 import android.view.LayoutInflater;
 import android.view.View;
-import android.widget.Button;
+import android.view.inputmethod.EditorInfo;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -16,33 +22,44 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.AppCompatButton;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-public class MainActivity extends AppCompatActivity implements GeminiLiveClient.Listener {
+public class MainActivity extends AppCompatActivity {
 
     private static final String PREFS_NAME = "c3_voice_prefs";
     private static final String KEY_API = "gemini_api_key";
     private static final String KEY_ESP_IP = "esp_ip";
-    private static final String KEY_MODEL = "model_name";
-    private static final String KEY_VOICE = "voice_name";
+    private static final String KEY_MODEL = "rest_model_name";
+    private static final String KEY_FAST_LOCAL = "fast_local";
+    private static final String KEY_SPEAK_REPLY = "speak_reply";
     private static final int REQ_RECORD_AUDIO = 101;
 
     private SharedPreferences prefs;
     private Esp32Client espClient;
-    private GeminiLiveClient liveClient;
+    private GeminiRestAgent geminiAgent;
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+
+    private SpeechRecognizer speechRecognizer;
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private boolean isListening = false;
 
     private TextView tvConnectionStatus, tvLightStatus, tvAcStatus, tvMicHint, tvLog;
     private View viewLightDot;
-    private Button btnMicToggle;
+    private AppCompatButton btnMicToggle;
     private EditText etTextCommand;
 
+    private JSONObject lastDeviceState = new JSONObject();
     private boolean currentAcOn = false;
     private final StringBuilder logBuffer = new StringBuilder();
 
@@ -53,7 +70,7 @@ public class MainActivity extends AppCompatActivity implements GeminiLiveClient.
 
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         espClient = new Esp32Client();
-        liveClient = new GeminiLiveClient(this);
+        geminiAgent = new GeminiRestAgent();
 
         tvConnectionStatus = findViewById(R.id.tvConnectionStatus);
         tvLightStatus = findViewById(R.id.tvLightStatus);
@@ -70,8 +87,15 @@ public class MainActivity extends AppCompatActivity implements GeminiLiveClient.
             tvLog.setText("گزارش پاک شد.");
         });
 
-        btnMicToggle.setOnClickListener(v -> toggleLiveSession());
-        findViewById(R.id.btnSendText).setOnClickListener(v -> sendText());
+        btnMicToggle.setOnClickListener(v -> onMicButtonTapped());
+        findViewById(R.id.btnSendText).setOnClickListener(v -> submitTextInput());
+        etTextCommand.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                submitTextInput();
+                return true;
+            }
+            return false;
+        });
 
         // Quick manual ESP32-C3 test buttons
         findViewById(R.id.btnLightOn).setOnClickListener(v -> runDirectLight("on", null, null, null, null, null));
@@ -82,7 +106,211 @@ public class MainActivity extends AppCompatActivity implements GeminiLiveClient.
         findViewById(R.id.btnColorBlue).setOnClickListener(v -> runDirectLight("on", 0, 100, 255, null, null));
         findViewById(R.id.btnAcToggle).setOnClickListener(v -> runDirectAc(currentAcOn ? "off" : "on"));
 
+        initTts();
+        initSpeechRecognizer();
         refreshStatusIfConfigured();
+    }
+
+    private void initTts() {
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS) {
+                int res = tts.setLanguage(new Locale("fa", "IR"));
+                ttsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED);
+                if (!ttsReady) {
+                    tts.setLanguage(new Locale("fa"));
+                    ttsReady = true;
+                }
+            }
+        });
+    }
+
+    private void speak(String text) {
+        if (!prefs.getBoolean(KEY_SPEAK_REPLY, true)) return;
+        if (tts != null && ttsReady && text != null && !text.isEmpty()) {
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "c3_reply");
+        }
+    }
+
+    private void initSpeechRecognizer() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            appendLog("سیستم", "سرویس تشخیص گفتار گوگل روی گوشی پیدا نشد.");
+            return;
+        }
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+        speechRecognizer.setRecognitionListener(new RecognitionListener() {
+            @Override
+            public void onReadyForSpeech(Bundle params) {
+                setListeningUi(true, "در حال شنیدن... فارسی صحبت کنید");
+            }
+
+            @Override public void onBeginningOfSpeech() {}
+            @Override public void onRmsChanged(float rmsdB) {}
+            @Override public void onBufferReceived(byte[] buffer) {}
+
+            @Override
+            public void onEndOfSpeech() {
+                setListeningUi(false, "در حال پردازش فرمان...");
+            }
+
+            @Override
+            public void onError(int error) {
+                setListeningUi(false, "ضربه بزنید و فرمان فارسی بگویید");
+                if (error != SpeechRecognizer.ERROR_CLIENT && error != SpeechRecognizer.ERROR_NO_MATCH) {
+                    appendLog("میکروفون", "کد خطا: " + error);
+                }
+            }
+
+            @Override
+            public void onResults(Bundle results) {
+                setListeningUi(false, "ضربه بزنید و فرمان فارسی بگویید");
+                ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (matches != null && !matches.isEmpty()) {
+                    String heard = matches.get(0);
+                    handleUserCommand(heard);
+                }
+            }
+
+            @Override public void onPartialResults(Bundle partialResults) {}
+            @Override public void onEvent(int eventType, Bundle params) {}
+        });
+    }
+
+    private void setListeningUi(boolean listening, String hint) {
+        isListening = listening;
+        btnMicToggle.setBackgroundResource(listening ? R.drawable.mic_btn_active : R.drawable.mic_btn_idle);
+        btnMicToggle.setText(listening ? "گوش..." : "بگو");
+        tvMicHint.setText(hint);
+    }
+
+    private void onMicButtonTapped() {
+        if (isListening) {
+            if (speechRecognizer != null) speechRecognizer.stopListening();
+            setListeningUi(false, "ضربه بزنید و فرمان فارسی بگویید");
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this,
+                    new String[]{Manifest.permission.RECORD_AUDIO}, REQ_RECORD_AUDIO);
+            return;
+        }
+        startVoiceListening();
+    }
+
+    private void startVoiceListening() {
+        if (speechRecognizer == null) {
+            initSpeechRecognizer();
+            if (speechRecognizer == null) return;
+        }
+        if (tts != null) tts.stop();
+
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR");
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR");
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        speechRecognizer.startListening(intent);
+    }
+
+    private void submitTextInput() {
+        String text = etTextCommand.getText().toString().trim();
+        if (text.isEmpty()) return;
+        etTextCommand.setText("");
+        handleUserCommand(text);
+    }
+
+    private void handleUserCommand(String text) {
+        appendLog("شما", text);
+        long t0 = System.currentTimeMillis();
+
+        // Stage 1: Instant local bypass for direct commands (<1ms, offline-safe)
+        if (prefs.getBoolean(KEY_FAST_LOCAL, true)) {
+            JSONObject localResult = LocalCommandParser.tryParse(text);
+            if (localResult != null) {
+                tvConnectionStatus.setText("اجرای فوری محلی");
+                tvConnectionStatus.setTextColor(getColor(R.color.accent_green));
+                executeAgentResult(localResult, t0, "محلی");
+                return;
+            }
+        }
+
+        // Stage 2: Fast Gemini REST API for conversational/complex sentences
+        String apiKey = prefs.getString(KEY_API, "");
+        if (apiKey.isEmpty()) {
+            Toast.makeText(this, "برای جملات محاوره‌ای، کلید Gemini API را در تنظیمات وارد کنید", Toast.LENGTH_LONG).show();
+            showSettingsDialog();
+            return;
+        }
+
+        String model = prefs.getString(KEY_MODEL, "gemini-3.5-flash-lite");
+        tvConnectionStatus.setText("در حال پاسخ از Gemini...");
+        tvConnectionStatus.setTextColor(getColor(R.color.accent_amber));
+
+        ioExecutor.execute(() -> {
+            try {
+                JSONObject result = geminiAgent.send(apiKey, model, text, lastDeviceState);
+                runOnUiThread(() -> {
+                    tvConnectionStatus.setText("آماده — پاسخ در " + (System.currentTimeMillis() - t0) + "ms");
+                    tvConnectionStatus.setTextColor(getColor(R.color.accent_green));
+                    executeAgentResult(result, t0, "Gemini");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    tvConnectionStatus.setText("خطا در دریافت پاسخ");
+                    tvConnectionStatus.setTextColor(getColor(R.color.accent_red));
+                    appendLog("خطا", e.getMessage());
+                });
+            }
+        });
+    }
+
+    private void executeAgentResult(JSONObject result, long t0, String source) {
+        String reply = result.optString("reply", "انجام شد.");
+        JSONArray actions = result.optJSONArray("actions");
+        String ip = prefs.getString(KEY_ESP_IP, "");
+
+        if (actions != null && actions.length() > 0) {
+            if (ip.isEmpty()) {
+                appendLog("خطا", "آدرس IP برد ESP32-C3 در تنظیمات وارد نشده است.");
+                return;
+            }
+            ioExecutor.execute(() -> {
+                JSONObject latestState = null;
+                for (int i = 0; i < actions.length(); i++) {
+                    JSONObject act = actions.optJSONObject(i);
+                    if (act == null) continue;
+                    String device = act.optString("device", "");
+                    try {
+                        if ("light".equalsIgnoreCase(device)) {
+                            String state = act.has("state") && !act.isNull("state") ? act.optString("state") : null;
+                            Integer r = act.has("r") && !act.isNull("r") ? act.optInt("r") : null;
+                            Integer g = act.has("g") && !act.isNull("g") ? act.optInt("g") : null;
+                            Integer b = act.has("b") && !act.isNull("b") ? act.optInt("b") : null;
+                            Integer bright = act.has("brightness") && !act.isNull("brightness") ? act.optInt("brightness") : null;
+                            Integer step = act.has("step") && !act.isNull("step") ? act.optInt("step") : null;
+                            latestState = espClient.controlLight(ip, state, r, g, b, bright, step);
+                        } else if ("ac".equalsIgnoreCase(device)) {
+                            String state = act.optString("state", "off");
+                            latestState = espClient.controlAc(ip, state);
+                        }
+                    } catch (Exception e) {
+                        final String err = e.getMessage();
+                        runOnUiThread(() -> appendLog("خطای ESP32", err));
+                    }
+                }
+                final JSONObject uiState = latestState;
+                final long elapsed = System.currentTimeMillis() - t0;
+                runOnUiThread(() -> {
+                    if (uiState != null) updateDeviceUi(uiState);
+                    appendLog("دستیار (" + source + " " + elapsed + "ms)", reply);
+                    speak(reply);
+                });
+            });
+        } else {
+            long elapsed = System.currentTimeMillis() - t0;
+            appendLog("دستیار (" + source + " " + elapsed + "ms)", reply);
+            speak(reply);
+        }
     }
 
     private void refreshStatusIfConfigured() {
@@ -106,10 +334,7 @@ public class MainActivity extends AppCompatActivity implements GeminiLiveClient.
         ioExecutor.execute(() -> {
             try {
                 JSONObject st = espClient.controlLight(ip, state, r, g, b, bright, step);
-                runOnUiThread(() -> {
-                    updateDeviceUi(st);
-                    appendLog("تست", "فرمان چراغ اجرا شد: " + st.toString());
-                });
+                runOnUiThread(() -> updateDeviceUi(st));
             } catch (Exception e) {
                 runOnUiThread(() -> appendLog("خطا", "ارتباط با ESP32: " + e.getMessage()));
             }
@@ -126,10 +351,7 @@ public class MainActivity extends AppCompatActivity implements GeminiLiveClient.
         ioExecutor.execute(() -> {
             try {
                 JSONObject st = espClient.controlAc(ip, state);
-                runOnUiThread(() -> {
-                    updateDeviceUi(st);
-                    appendLog("تست", "فرمان کولر اجرا شد: " + st.toString());
-                });
+                runOnUiThread(() -> updateDeviceUi(st));
             } catch (Exception e) {
                 runOnUiThread(() -> appendLog("خطا", "ارتباط با ESP32: " + e.getMessage()));
             }
@@ -137,6 +359,7 @@ public class MainActivity extends AppCompatActivity implements GeminiLiveClient.
     }
 
     private void updateDeviceUi(JSONObject st) {
+        lastDeviceState = st;
         boolean lightOn = "on".equalsIgnoreCase(st.optString("light", "off"));
         int r = st.optInt("r", 255);
         int g = st.optInt("g", 255);
@@ -154,55 +377,19 @@ public class MainActivity extends AppCompatActivity implements GeminiLiveClient.
         tvAcStatus.setTextColor(getColor(currentAcOn ? R.color.accent_cyan : R.color.text_secondary));
     }
 
-    private void toggleLiveSession() {
-        if (liveClient.isRunning()) {
-            liveClient.stop();
-            return;
-        }
-        String apiKey = prefs.getString(KEY_API, "");
-        if (apiKey.isEmpty()) {
-            Toast.makeText(this, "اول کلید Gemini API را در تنظیمات وارد کنید", Toast.LENGTH_LONG).show();
-            showSettingsDialog();
-            return;
-        }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-                != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this,
-                    new String[]{Manifest.permission.RECORD_AUDIO}, REQ_RECORD_AUDIO);
-            return;
-        }
-        startLiveSession();
-    }
-
-    private void startLiveSession() {
-        String apiKey = prefs.getString(KEY_API, "");
-        String model = prefs.getString(KEY_MODEL, "gemini-4-live");
-        String voice = prefs.getString(KEY_VOICE, "Aoede");
-        liveClient.start(apiKey, model, voice);
-    }
-
-    private void sendText() {
-        String text = etTextCommand.getText().toString().trim();
-        if (text.isEmpty()) return;
-        if (!liveClient.isRunning()) {
-            Toast.makeText(this, "ابتدا دکمه «شروع» را بزنید تا اتصال زنده برقرار شود", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        liveClient.sendTextMessage(text);
-        etTextCommand.setText("");
-    }
-
     private void showSettingsDialog() {
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_settings, null);
         EditText etApi = view.findViewById(R.id.etApiKey);
         EditText etIp = view.findViewById(R.id.etEspIp);
         EditText etModel = view.findViewById(R.id.etModelName);
-        EditText etVoice = view.findViewById(R.id.etVoiceName);
+        CheckBox cbFastLocal = view.findViewById(R.id.cbFastLocal);
+        CheckBox cbSpeakReply = view.findViewById(R.id.cbSpeakReply);
 
         etApi.setText(prefs.getString(KEY_API, ""));
         etIp.setText(prefs.getString(KEY_ESP_IP, "192.168.1.50"));
-        etModel.setText(prefs.getString(KEY_MODEL, "gemini-4-live"));
-        etVoice.setText(prefs.getString(KEY_VOICE, "Aoede"));
+        etModel.setText(prefs.getString(KEY_MODEL, "gemini-3.5-flash-lite"));
+        cbFastLocal.setChecked(prefs.getBoolean(KEY_FAST_LOCAL, true));
+        cbSpeakReply.setChecked(prefs.getBoolean(KEY_SPEAK_REPLY, true));
 
         new AlertDialog.Builder(this)
                 .setTitle("تنظیمات اتصال")
@@ -212,7 +399,8 @@ public class MainActivity extends AppCompatActivity implements GeminiLiveClient.
                             .putString(KEY_API, etApi.getText().toString().trim())
                             .putString(KEY_ESP_IP, etIp.getText().toString().trim())
                             .putString(KEY_MODEL, etModel.getText().toString().trim())
-                            .putString(KEY_VOICE, etVoice.getText().toString().trim())
+                            .putBoolean(KEY_FAST_LOCAL, cbFastLocal.isChecked())
+                            .putBoolean(KEY_SPEAK_REPLY, cbSpeakReply.isChecked())
                             .apply();
                     Toast.makeText(this, "تنظیمات ذخیره شد", Toast.LENGTH_SHORT).show();
                     refreshStatusIfConfigured();
@@ -231,71 +419,11 @@ public class MainActivity extends AppCompatActivity implements GeminiLiveClient.
     }
 
     @Override
-    public void onStateChanged(String status, boolean active) {
-        runOnUiThread(() -> {
-            tvConnectionStatus.setText(status);
-            btnMicToggle.setBackgroundResource(active ? R.drawable.mic_btn_active : R.drawable.mic_btn_idle);
-            btnMicToggle.setText(active ? "توقف" : "شروع");
-            tvMicHint.setText(active ? "در حال مکالمه زنده — می‌توانید حرف بزنید" : "برای شروع مکالمه زنده ضربه بزنید");
-        });
-    }
-
-    @Override
-    public void onLog(String role, String text) {
-        runOnUiThread(() -> appendLog(role, text));
-    }
-
-    @Override
-    public void onToolCall(String callId, String name, JSONObject args) {
-        String ip = prefs.getString(KEY_ESP_IP, "");
-        ioExecutor.execute(() -> {
-            JSONObject result;
-            try {
-                if ("control_light".equals(name)) {
-                    String state = args.has("state") && !args.isNull("state") ? args.optString("state") : null;
-                    Integer r = args.has("r") && !args.isNull("r") ? args.optInt("r") : null;
-                    Integer g = args.has("g") && !args.isNull("g") ? args.optInt("g") : null;
-                    Integer b = args.has("b") && !args.isNull("b") ? args.optInt("b") : null;
-                    Integer bright = args.has("brightness") && !args.isNull("brightness") ? args.optInt("brightness") : null;
-                    Integer step = args.has("step") && !args.isNull("step") ? args.optInt("step") : null;
-                    result = espClient.controlLight(ip, state, r, g, b, bright, step);
-                } else if ("control_ac".equals(name)) {
-                    String state = args.optString("state", "off");
-                    result = espClient.controlAc(ip, state);
-                } else if ("get_home_status".equals(name)) {
-                    result = espClient.getStatus(ip);
-                } else {
-                    result = new JSONObject().put("error", "unknown_tool: " + name);
-                }
-                final JSONObject uiState = result;
-                runOnUiThread(() -> {
-                    if (uiState.has("light")) updateDeviceUi(uiState);
-                    appendLog("ابزار", name + " → " + uiState.toString());
-                });
-            } catch (Exception e) {
-                result = new JSONObject();
-                try { result.put("error", e.getMessage()); } catch (Exception ignored) {}
-                final String err = e.getMessage();
-                runOnUiThread(() -> appendLog("خطا", name + " ناموفق: " + err));
-            }
-            liveClient.sendToolResponse(callId, name, result);
-        });
-    }
-
-    @Override
-    public void onError(String message) {
-        runOnUiThread(() -> {
-            appendLog("خطا", message);
-            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
-        });
-    }
-
-    @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_RECORD_AUDIO) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                startLiveSession();
+                startVoiceListening();
             } else {
                 Toast.makeText(this, "برای گفتگو باید مجوز میکروفون را بدهید", Toast.LENGTH_LONG).show();
             }
@@ -305,7 +433,13 @@ public class MainActivity extends AppCompatActivity implements GeminiLiveClient.
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        liveClient.stop();
+        if (speechRecognizer != null) {
+            speechRecognizer.destroy();
+        }
+        if (tts != null) {
+            tts.stop();
+            tts.shutdown();
+        }
         ioExecutor.shutdownNow();
     }
 }
