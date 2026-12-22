@@ -1,5 +1,5 @@
 /*
- * EAD-C3VoiceAgent V1.0 — ESP32-C3 Smart Home Node
+ * EAD-C3VoiceAgent V1.2 — ESP32-C3 Smart Home Node
  * Compatible with ArduinoDroid (Android) & Arduino IDE
  *
  * Required Library:
@@ -9,17 +9,17 @@
  *   - GPIO 8  : Onboard WS2812 RGB LED (Light — color + 1..100% brightness, 25% steps)
  *   - GPIO 10 : AC Output (Relay / Test LED for Cooler)
  *
- * HTTP Endpoints (Port 80):
- *   GET /status
- *   GET /light?state=on|off&r=0..255&g=0..255&b=0..255&brightness=1..100&step=-25|+25
- *   GET /ac?state=on|off
+ * Fixes in V1.2:
+ *   - Removed WiFi.disconnect(true, true), forced 8.5dBm TX power, and pre-scan
+ *   - Uses clean WiFi.persistent(false) + WiFi.mode(WIFI_STA) + default WiFi.begin()
+ *   - Prints exact 802.11 disconnect reason code via WiFi.onEvent (no more guessing)
  */
 
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Adafruit_NeoPixel.h>
 
-// ======= Wi-Fi Settings (EDIT THESE) =======
+// ======= Wi-Fi Settings (EDIT THESE — 2.4 GHz ONLY!) =======
 const char* WIFI_SSID     = "YOUR_WIFI_NAME";
 const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
 
@@ -39,12 +39,12 @@ uint8_t curG    = 255;
 uint8_t curB    = 255;
 int brightness  = 100;   // 1 .. 100
 bool acOn       = false;
+volatile int lastDisconnectReason = -1;
 
 void applyLight() {
   if (!lightOn) {
     pixel.setPixelColor(0, 0, 0, 0);
   } else {
-    // Map 1..100% to 3..255 so 1% is still clearly visible on WS2812
     int scale = map(constrain(brightness, 1, 100), 1, 100, 3, 255);
     uint8_t outR = (uint8_t)((curR * scale) / 255);
     uint8_t outG = (uint8_t)((curG * scale) / 255);
@@ -87,12 +87,8 @@ void handleLight() {
   if (server.hasArg("state")) {
     String st = server.arg("state");
     st.toLowerCase();
-    if (st == "on") {
-      lightOn = true;
-    } else if (st == "off") {
-      lightOn = false;
-      explicitOff = true;
-    }
+    if (st == "on") lightOn = true;
+    else if (st == "off") { lightOn = false; explicitOff = true; }
   }
 
   bool colorOrBrightChanged = false;
@@ -110,7 +106,6 @@ void handleLight() {
 
   if (server.hasArg("step")) {
     int delta = server.arg("step").toInt();
-    // Clean step transitions: 1 <-> 25 <-> 50 <-> 75 <-> 100
     if (delta > 0 && brightness == 1) {
       brightness = 25;
     } else if (delta < 0 && brightness <= 25 && brightness > 1) {
@@ -144,30 +139,50 @@ void handleNotFound() {
   sendCorsJson(404, "{\"error\":\"not_found\"}");
 }
 
+void onWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+  if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+    lastDisconnectReason = info.wifi_sta_disconnected.reason;
+    Serial.printf("\n[WiFi] Disconnected, reason=%d\n", lastDisconnectReason);
+  }
+}
+
 void setup() {
   Serial.begin(115200);
-  delay(300);
+  delay(500);
+  Serial.println("\n=== EAD-C3VoiceAgent V1.2 ===");
 
   pinMode(AC_PIN, OUTPUT);
   applyAC();
 
   pixel.begin();
   pixel.setBrightness(255);
-  // Startup blink: dim blue while connecting
-  pixel.setPixelColor(0, pixel.Color(0, 12, 40));
+  pixel.setPixelColor(0, pixel.Color(0, 12, 40)); // Blue while connecting
   pixel.show();
 
+  WiFi.onEvent(onWiFiEvent);
+  WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
+  delay(200);
+
+  Serial.printf("Connecting to [%s] ...\n", WIFI_SSID);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  Serial.print("Connecting to Wi-Fi");
+
+  int tries = 0;
   while (WiFi.status() != WL_CONNECTED) {
-    delay(400);
+    delay(500);
     Serial.print(".");
+    tries++;
+    if (tries % 20 == 0) {
+      Serial.printf(" [status=%d, reason=%d]\n", WiFi.status(), lastDisconnectReason);
+    }
   }
 
-  Serial.println();
-  Serial.print("Connected! IP address: ");
+  Serial.println("\nConnected!");
+  Serial.print("IP address: ");
   Serial.println(WiFi.localIP());
+  Serial.print("RSSI: ");
+  Serial.print(WiFi.RSSI());
+  Serial.println(" dBm");
 
   // Brief green flash when connected
   pixel.setPixelColor(0, pixel.Color(0, 40, 10));

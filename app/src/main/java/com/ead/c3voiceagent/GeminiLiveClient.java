@@ -14,6 +14,7 @@ import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
+import okio.ByteString;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -48,6 +49,7 @@ public class GeminiLiveClient {
     public GeminiLiveClient(Listener listener) {
         this.listener = listener;
         this.wsClient = new OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(0, TimeUnit.MILLISECONDS)
                 .pingInterval(20, TimeUnit.SECONDS)
                 .build();
@@ -83,6 +85,7 @@ public class GeminiLiveClient {
         webSocket = wsClient.newWebSocket(request, new WebSocketListener() {
             @Override
             public void onOpen(WebSocket ws, Response response) {
+                listener.onLog("سیستم", "سوکت باز شد، در حال ارسال تنظیمات مدل...");
                 try {
                     JSONObject setupMsg = buildSetupMessage(finalModel, finalVoice);
                     ws.send(setupMsg.toString());
@@ -95,6 +98,20 @@ public class GeminiLiveClient {
             @Override
             public void onMessage(WebSocket ws, String text) {
                 handleServerMessage(text);
+            }
+
+            @Override
+            public void onMessage(WebSocket ws, ByteString bytes) {
+                if (bytes != null) {
+                    handleServerMessage(bytes.utf8());
+                }
+            }
+
+            @Override
+            public void onClosing(WebSocket ws, int code, String reason) {
+                Log.w(TAG, "WebSocket closing: " + code + " " + reason);
+                listener.onLog("سیستم", "اتصال بسته شد (" + code + "): " + reason);
+                ws.close(code, reason);
             }
 
             @Override
@@ -113,6 +130,9 @@ public class GeminiLiveClient {
             @Override
             public void onClosed(WebSocket ws, int code, String reason) {
                 Log.i(TAG, "WebSocket closed: " + code + " " + reason);
+                if (reason != null && !reason.isEmpty() && !"User stopped".equals(reason)) {
+                    listener.onLog("سیستم", "پایان اتصال (" + code + "): " + reason);
+                }
                 stop();
             }
         });
