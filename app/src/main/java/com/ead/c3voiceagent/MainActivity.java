@@ -115,11 +115,21 @@ public class MainActivity extends AppCompatActivity {
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
                 int res = tts.setLanguage(new Locale("fa", "IR"));
-                ttsReady = (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED);
-                if (!ttsReady) {
-                    tts.setLanguage(new Locale("fa"));
-                    ttsReady = true;
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    res = tts.setLanguage(new Locale("fa"));
                 }
+                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    ttsReady = false;
+                    runOnUiThread(() -> appendLog("TTS", "صدای فارسی روی گوشی نصب نیست. از تنظیمات گوشی (Text-to-speech → Google → Install voice data) زبان فارسی را دانلود کنید."));
+                } else {
+                    ttsReady = true;
+                    tts.setSpeechRate(1.0f);
+                    tts.setPitch(1.0f);
+                    runOnUiThread(() -> appendLog("TTS", "صدای فارسی دستیار آماده است."));
+                }
+            } else {
+                ttsReady = false;
+                runOnUiThread(() -> appendLog("TTS", "موتور تبدیل متن به گفتار فعال نشد."));
             }
         });
     }
@@ -127,7 +137,9 @@ public class MainActivity extends AppCompatActivity {
     private void speak(String text) {
         if (!prefs.getBoolean(KEY_SPEAK_REPLY, true)) return;
         if (tts != null && ttsReady && text != null && !text.isEmpty()) {
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "c3_reply");
+            Bundle params = new Bundle();
+            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "c3_reply");
         }
     }
 
@@ -170,7 +182,13 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
 
-            @Override public void onPartialResults(Bundle partialResults) {}
+            @Override
+            public void onPartialResults(Bundle partialResults) {
+                ArrayList<String> partial = partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (partial != null && !partial.isEmpty()) {
+                    tvMicHint.setText("شنیده شد: " + partial.get(0));
+                }
+            }
             @Override public void onEvent(int eventType, Bundle params) {}
         });
     }
@@ -209,6 +227,11 @@ public class MainActivity extends AppCompatActivity {
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR");
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR");
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        // Extended silence/listening timeouts (+2 seconds more patience)
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 4000L);
         speechRecognizer.startListening(intent);
     }
 
