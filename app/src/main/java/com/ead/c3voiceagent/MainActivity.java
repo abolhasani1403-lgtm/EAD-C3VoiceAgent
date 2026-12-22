@@ -225,8 +225,7 @@ public class MainActivity extends AppCompatActivity implements GeminiLiveClient.
         if (logBuffer.length() > 3500) {
             logBuffer.delete(0, 1500);
         }
-        if (logBuffer.length() > 0) logBuffer.append("
-");
+        if (logBuffer.length() > 0) logBuffer.append("\n");
         logBuffer.append("[").append(role).append("] ").append(text);
         tvLog.setText(logBuffer.toString());
     }

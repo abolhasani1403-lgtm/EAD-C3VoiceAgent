@@ -330,8 +330,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="120dp"
-                android:text="هنوز پیامی ثبت نشده است.
-ابتدا از بخش تنظیمات، کلید Gemini API و IP برد ESP32-C3 را وارد کنید."
+                android:text="هنوز پیامی ثبت نشده است.\nابتدا از بخش تنظیمات، کلید Gemini API و IP برد ESP32-C3 را وارد کنید."
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:lineSpacingExtra="4dp" />
