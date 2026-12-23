@@ -14,10 +14,8 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Fast, rock-solid REST client for Gemini generateContent API.
- * Uses structured JSON output so a single short HTTP call returns both:
- *   - colloquial Persian reply
- *   - list of ESP32-C3 hardware actions
+ * Fast, rock-solid OpenAI-compatible client for GapGPT API (/v1/chat/completions).
+ * Works directly without VPN and returns structured JSON: {reply, actions[]}.
  */
 public class GeminiRestAgent {
     private static final MediaType JSON_TYPE = MediaType.get("application/json; charset=utf-8");
@@ -26,75 +24,87 @@ public class GeminiRestAgent {
 
     public GeminiRestAgent() {
         httpClient = new OkHttpClient.Builder()
-                .connectTimeout(8, TimeUnit.SECONDS)
-                .readTimeout(15, TimeUnit.SECONDS)
-                .writeTimeout(8, TimeUnit.SECONDS)
+                .connectTimeout(10, TimeUnit.SECONDS)
+                .readTimeout(20, TimeUnit.SECONDS)
+                .writeTimeout(10, TimeUnit.SECONDS)
                 .build();
     }
 
-    public JSONObject send(String apiKey, String modelName, String userText, JSONObject currentState) throws Exception {
+    public static String normalizeBaseUrl(String baseUrl) {
+        String s = (baseUrl == null || baseUrl.trim().isEmpty())
+                ? "https://api.gapgpt.app/v1" : baseUrl.trim();
+        while (s.endsWith("/")) {
+            s = s.substring(0, s.length() - 1);
+        }
+        return s;
+    }
+
+    private static String shortError(int code, String body) {
+        if (code == 401 || code == 403) return "کلید API نامعتبر است (HTTP " + code + ")";
+        if (code == 404) return "آدرس یا نام مدل پیدا نشد (HTTP 404)";
+        if (code == 429) return "محدودیت تعداد درخواست یا اعتبار (HTTP 429)";
+        String clean = body == null ? "" : body.replaceAll("\\s+", " ").trim();
+        if (clean.length() > 180) clean = clean.substring(0, 180) + "...";
+        return "HTTP " + code + (clean.isEmpty() ? "" : ": " + clean);
+    }
+
+    public JSONObject send(String baseUrl, String apiKey, String modelName, String userText, JSONObject currentState) throws Exception {
+        String base = normalizeBaseUrl(baseUrl);
         String model = (modelName == null || modelName.trim().isEmpty())
-                ? "gemini-3.5-flash-lite" : modelName.trim();
+                ? "gemini-3.8-flash" : modelName.trim();
 
-        String url = "https://generativelanguage.googleapis.com/v1beta/models/"
-                + model + ":generateContent?key=" + apiKey.trim();
-
+        String url = base + "/chat/completions";
         String stateStr = currentState != null ? currentState.toString() : "{}";
+
         String systemPrompt =
                 "تو یک دستیار هوشمند خانگی بامزه، صمیمی و کوتاه‌گو به فارسی محاوره‌ای هستی. "
                 + "سخت‌افزار خانه روی ESP32-C3: "
                 + "1) چراغ RGB (WS2812 روی پایه 8): روشن/خاموش، تغییر رنگ (r,g,b از 0 تا 255)، تنظیم شدت نور (brightness از 1 تا 100) یا گام نسبی (step مثل -25 یا 25). "
                 + "2) کولر (پایه 10): روشن/خاموش. "
                 + "وضعیت فعلی برد: " + stateStr + ". "
-                + "خروجی تو باید فقط یک JSON معتبر باشد با این ساختار دقیق: "
+                + "خروجی تو باید فقط یک JSON معتبر باشد (بدون هیچ متن اضافه یا markdown): "
                 + "{\"reply\":\"پاسخ کوتاه و صمیمی فارسی محاوره‌ای\",\"actions\":[{\"device\":\"light\",\"state\":\"on\",\"r\":255,\"g\":0,\"b\":0,\"brightness\":75,\"step\":-25}]}. "
                 + "برای کولر: {\"device\":\"ac\",\"state\":\"on\" یا \"off\"}. "
                 + "فقط فیلدهای لازم هر action را بگذار. اگر کاربر فقط گپ زد یا وضعیت پرسید، آرایه actions را خالی [] بگذار.";
 
-        JSONArray contents = new JSONArray();
-        // Include up to last 4 messages for lightweight context
+        JSONArray messages = new JSONArray();
+        messages.put(new JSONObject().put("role", "system").put("content", systemPrompt));
+
         int start = Math.max(0, history.size() - 4);
         for (int i = start; i < history.size(); i++) {
-            contents.put(history.get(i));
+            messages.put(history.get(i));
         }
-
-        JSONObject userContent = new JSONObject()
-                .put("role", "user")
-                .put("parts", new JSONArray().put(new JSONObject().put("text", userText)));
-        contents.put(userContent);
+        JSONObject userMsg = new JSONObject().put("role", "user").put("content", userText);
+        messages.put(userMsg);
 
         JSONObject body = new JSONObject()
-                .put("system_instruction", new JSONObject()
-                        .put("parts", new JSONArray().put(new JSONObject().put("text", systemPrompt))))
-                .put("contents", contents)
-                .put("generationConfig", new JSONObject()
-                        .put("temperature", 0.4)
-                        .put("maxOutputTokens", 220)
-                        .put("responseMimeType", "application/json"));
+                .put("model", model)
+                .put("messages", messages)
+                .put("temperature", 0.4)
+                .put("max_tokens", 260);
 
         Request req = new Request.Builder()
                 .url(url)
+                .addHeader("Authorization", "Bearer " + apiKey.trim())
+                .addHeader("Content-Type", "application/json")
                 .post(RequestBody.create(body.toString(), JSON_TYPE))
                 .build();
 
         try (Response resp = httpClient.newCall(req).execute()) {
             String respStr = resp.body() != null ? resp.body().string() : "";
             if (!resp.isSuccessful()) {
-                throw new Exception("HTTP " + resp.code() + ": " + respStr);
+                throw new Exception(shortError(resp.code(), respStr));
             }
             JSONObject root = new JSONObject(respStr);
-            JSONArray candidates = root.optJSONArray("candidates");
-            if (candidates == null || candidates.length() == 0) {
-                throw new Exception("پاسخ خالی از مدل");
+            JSONArray choices = root.optJSONArray("choices");
+            if (choices == null || choices.length() == 0) {
+                throw new Exception("پاسخ خالی از سرور");
             }
-            String text = candidates.getJSONObject(0)
-                    .getJSONObject("content")
-                    .getJSONArray("parts")
-                    .getJSONObject(0)
-                    .getString("text")
+            String text = choices.getJSONObject(0)
+                    .getJSONObject("message")
+                    .getString("content")
                     .trim();
 
-            // Strip markdown fences if any
             if (text.startsWith("```")) {
                 int firstNl = text.indexOf('\n');
                 if (firstNl > 0) text = text.substring(firstNl + 1);
@@ -102,13 +112,17 @@ public class GeminiRestAgent {
                 text = text.trim();
             }
 
+            // Fallback: extract first {...} JSON object if model added extra text
+            int sIdx = text.indexOf('{');
+            int eIdx = text.lastIndexOf('}');
+            if (sIdx >= 0 && eIdx > sIdx) {
+                text = text.substring(sIdx, eIdx + 1);
+            }
+
             JSONObject parsed = new JSONObject(text);
 
-            // Save lightweight history
-            history.add(userContent);
-            history.add(new JSONObject()
-                    .put("role", "model")
-                    .put("parts", new JSONArray().put(new JSONObject().put("text", text))));
+            history.add(userMsg);
+            history.add(new JSONObject().put("role", "assistant").put("content", text));
             while (history.size() > 8) {
                 history.remove(0);
             }

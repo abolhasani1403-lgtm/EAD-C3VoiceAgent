@@ -35,10 +35,11 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
 
-    private static final String PREFS_NAME = "c3_voice_prefs";
-    private static final String KEY_API = "gemini_api_key";
+    private static final String PREFS_NAME = "c3_voice_prefs_v23";
+    private static final String KEY_BASE_URL = "api_base_url";
+    private static final String KEY_API = "gapgpt_api_key";
     private static final String KEY_ESP_IP = "esp_ip";
-    private static final String KEY_MODEL = "rest_model_name";
+    private static final String KEY_MODEL = "chat_model_name";
     private static final String KEY_TTS_MODEL = "tts_model_name";
     private static final String KEY_VOICE_NAME = "tts_voice_name";
     private static final String KEY_FAST_LOCAL = "fast_local";
@@ -47,8 +48,8 @@ public class MainActivity extends AppCompatActivity {
 
     private SharedPreferences prefs;
     private Esp32Client espClient;
-    private GeminiRestAgent geminiAgent;
-    private GeminiTtsClient geminiTts;
+    private GeminiRestAgent aiAgent;
+    private GeminiTtsClient ttsClient;
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService ttsExecutor = Executors.newSingleThreadExecutor();
 
@@ -71,8 +72,8 @@ public class MainActivity extends AppCompatActivity {
 
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         espClient = new Esp32Client();
-        geminiAgent = new GeminiRestAgent();
-        geminiTts = new GeminiTtsClient(this);
+        aiAgent = new GeminiRestAgent();
+        ttsClient = new GeminiTtsClient(this);
 
         tvConnectionStatus = findViewById(R.id.tvConnectionStatus);
         tvLightStatus = findViewById(R.id.tvLightStatus);
@@ -99,7 +100,6 @@ public class MainActivity extends AppCompatActivity {
             return false;
         });
 
-        // Quick manual ESP32-C3 test buttons
         findViewById(R.id.btnLightOn).setOnClickListener(v -> runDirectLight("on", null, null, null, null, null));
         findViewById(R.id.btnLightOff).setOnClickListener(v -> runDirectLight("off", null, null, null, null, null));
         findViewById(R.id.btnDimDown).setOnClickListener(v -> runDirectLight(null, null, null, null, null, -25));
@@ -117,13 +117,14 @@ public class MainActivity extends AppCompatActivity {
         String apiKey = prefs.getString(KEY_API, "");
         if (apiKey.isEmpty() || text == null || text.trim().isEmpty()) return;
 
+        String baseUrl = prefs.getString(KEY_BASE_URL, "https://api.gapgpt.app/v1");
         String ttsModel = prefs.getString(KEY_TTS_MODEL, "gemini-3.8-flash-lite-tts");
         String voiceName = prefs.getString(KEY_VOICE_NAME, "Aoede");
 
         ttsExecutor.execute(() -> {
             try {
-                File wav = geminiTts.synthesizeToWav(apiKey, ttsModel, voiceName, text.trim());
-                runOnUiThread(() -> geminiTts.playWavFile(wav));
+                File audioFile = ttsClient.synthesize(baseUrl, apiKey, ttsModel, voiceName, text.trim());
+                runOnUiThread(() -> ttsClient.playAudioFile(audioFile));
             } catch (Exception e) {
                 final String err = e.getMessage();
                 runOnUiThread(() -> appendLog("TTS خطا", err));
@@ -165,8 +166,7 @@ public class MainActivity extends AppCompatActivity {
                 setListeningUi(false, "ضربه بزنید و فرمان فارسی بگویید");
                 ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if (matches != null && !matches.isEmpty()) {
-                    String heard = matches.get(0);
-                    handleUserCommand(heard);
+                    handleUserCommand(matches.get(0));
                 }
             }
 
@@ -209,7 +209,7 @@ public class MainActivity extends AppCompatActivity {
             initSpeechRecognizer();
             if (speechRecognizer == null) return;
         }
-        geminiTts.stop();
+        ttsClient.stop();
 
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
@@ -234,7 +234,6 @@ public class MainActivity extends AppCompatActivity {
         appendLog("شما", text);
         long t0 = System.currentTimeMillis();
 
-        // Stage 1: Instant local bypass (<1ms, executes on ESP32 immediately)
         if (prefs.getBoolean(KEY_FAST_LOCAL, true)) {
             JSONObject localResult = LocalCommandParser.tryParse(text);
             if (localResult != null) {
@@ -245,25 +244,25 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
-        // Stage 2: Fast Gemini REST API for conversational/complex sentences
         String apiKey = prefs.getString(KEY_API, "");
         if (apiKey.isEmpty()) {
-            Toast.makeText(this, "کلید Gemini API را در تنظیمات وارد کنید", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "کلید API گپ‌جی‌پی‌تی را در تنظیمات وارد کنید", Toast.LENGTH_LONG).show();
             showSettingsDialog();
             return;
         }
 
-        String model = prefs.getString(KEY_MODEL, "gemini-3.5-flash-lite");
-        tvConnectionStatus.setText("در حال پاسخ از Gemini...");
+        String baseUrl = prefs.getString(KEY_BASE_URL, "https://api.gapgpt.app/v1");
+        String model = prefs.getString(KEY_MODEL, "gemini-3.8-flash");
+        tvConnectionStatus.setText("در حال پاسخ از GapGPT...");
         tvConnectionStatus.setTextColor(getColor(R.color.accent_amber));
 
         ioExecutor.execute(() -> {
             try {
-                JSONObject result = geminiAgent.send(apiKey, model, text, lastDeviceState);
+                JSONObject result = aiAgent.send(baseUrl, apiKey, model, text, lastDeviceState);
                 runOnUiThread(() -> {
                     tvConnectionStatus.setText("آماده — پاسخ در " + (System.currentTimeMillis() - t0) + "ms");
                     tvConnectionStatus.setTextColor(getColor(R.color.accent_green));
-                    executeAgentResult(result, t0, "Gemini");
+                    executeAgentResult(result, t0, "GapGPT");
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -280,7 +279,6 @@ public class MainActivity extends AppCompatActivity {
         JSONArray actions = result.optJSONArray("actions");
         String ip = prefs.getString(KEY_ESP_IP, "");
 
-        // Kick off natural Persian speech generation immediately in parallel!
         speak(reply);
 
         if (actions != null && actions.length() > 0) {
@@ -391,6 +389,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void showSettingsDialog() {
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_settings, null);
+        EditText etBaseUrl = view.findViewById(R.id.etBaseUrl);
         EditText etApi = view.findViewById(R.id.etApiKey);
         EditText etIp = view.findViewById(R.id.etEspIp);
         EditText etModel = view.findViewById(R.id.etModelName);
@@ -399,19 +398,21 @@ public class MainActivity extends AppCompatActivity {
         CheckBox cbFastLocal = view.findViewById(R.id.cbFastLocal);
         CheckBox cbSpeakReply = view.findViewById(R.id.cbSpeakReply);
 
+        etBaseUrl.setText(prefs.getString(KEY_BASE_URL, "https://api.gapgpt.app/v1"));
         etApi.setText(prefs.getString(KEY_API, ""));
         etIp.setText(prefs.getString(KEY_ESP_IP, "192.168.1.50"));
-        etModel.setText(prefs.getString(KEY_MODEL, "gemini-3.5-flash-lite"));
+        etModel.setText(prefs.getString(KEY_MODEL, "gemini-3.8-flash"));
         etTtsModel.setText(prefs.getString(KEY_TTS_MODEL, "gemini-3.8-flash-lite-tts"));
         etVoice.setText(prefs.getString(KEY_VOICE_NAME, "Aoede"));
         cbFastLocal.setChecked(prefs.getBoolean(KEY_FAST_LOCAL, true));
         cbSpeakReply.setChecked(prefs.getBoolean(KEY_SPEAK_REPLY, true));
 
         new AlertDialog.Builder(this)
-                .setTitle("تنظیمات اتصال و صدا")
+                .setTitle("تنظیمات GapGPT و ESP32")
                 .setView(view)
                 .setPositiveButton("ذخیره", (d, w) -> {
                     prefs.edit()
+                            .putString(KEY_BASE_URL, etBaseUrl.getText().toString().trim())
                             .putString(KEY_API, etApi.getText().toString().trim())
                             .putString(KEY_ESP_IP, etIp.getText().toString().trim())
                             .putString(KEY_MODEL, etModel.getText().toString().trim())
@@ -454,7 +455,7 @@ public class MainActivity extends AppCompatActivity {
         if (speechRecognizer != null) {
             speechRecognizer.destroy();
         }
-        geminiTts.stop();
+        ttsClient.stop();
         ioExecutor.shutdownNow();
         ttsExecutor.shutdownNow();
     }

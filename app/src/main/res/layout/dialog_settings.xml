@@ -13,7 +13,23 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="کلید Gemini API (Google AI Studio)"
+            android:text="آدرس پایه API گپ‌جی‌پی‌تی (Base URL)"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/etBaseUrl"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="https://api.gapgpt.app/v1"
+            android:inputType="textUri"
+            android:textDirection="ltr"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="کلید API گپ‌جی‌پی‌تی (sk-...)"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -21,7 +37,7 @@
             android:id="@+id/etApiKey"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="AIza..."
+            android:hint="sk-..."
             android:inputType="textPassword"
             android:textDirection="ltr"
             android:layout_marginBottom="10dp" />
@@ -29,7 +45,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="آدرس IP برد ESP32-C3"
+            android:text="آدرس IP برد ESP32-C3 (عدد آخر حداکثر 255)"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -45,7 +61,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="مدل سریع پردازش دستور (gemini-3.5-flash-lite)"
+            android:text="مدل پردازش دستور (مثلاً gemini-3.8-flash)"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -53,7 +69,7 @@
             android:id="@+id/etModelName"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="gemini-3.5-flash-lite"
+            android:hint="gemini-3.8-flash"
             android:inputType="text"
             android:textDirection="ltr"
             android:layout_marginBottom="10dp" />
@@ -61,7 +77,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="مدل صدای فارسی (gemini-3.8-flash-lite-tts)"
+            android:text="مدل صدای فارسی (TTS)"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -77,7 +93,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="نام صدا (Aoede / Kore / Puck / Charon)"
+            android:text="نام صدا (Aoede / Kore / Puck / alloy)"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
 
@@ -102,7 +118,7 @@
             android:id="@+id/cbSpeakReply"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="پخش پاسخ صوتی فارسی با Gemini TTS"
+            android:text="پخش پاسخ صوتی فارسی (با کش محلی)"
             android:textSize="13sp" />
 
     </LinearLayout>

@@ -3,7 +3,6 @@ package com.ead.c3voiceagent;
 import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
-import android.util.Base64;
 import android.util.Log;
 
 import okhttp3.MediaType;
@@ -12,16 +11,16 @@ import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.security.MessageDigest;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Natural Persian Text-to-Speech via Gemini 3.8 Flash-Lite TTS REST API.
- * Works on devices without local Persian TTS packs (e.g. Samsung Galaxy S23 FE).
+ * Natural Persian TTS via GapGPT OpenAI-compatible /v1/audio/speech endpoint.
+ * Supports WAV/MP3 automatically and caches repeated replies locally to save API credit.
  */
 public class GeminiTtsClient {
     private static final String TAG = "GeminiTtsClient";
@@ -35,74 +34,80 @@ public class GeminiTtsClient {
         this.appContext = context.getApplicationContext();
         this.httpClient = new OkHttpClient.Builder()
                 .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(25, TimeUnit.SECONDS)
                 .writeTimeout(10, TimeUnit.SECONDS)
                 .build();
     }
 
-    public File synthesizeToWav(String apiKey, String ttsModel, String voiceName, String text) throws Exception {
+    private String hashKey(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] dig = md.digest(input.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < 8; i++) {
+                sb.append(String.format("%02x", dig[i]));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return String.valueOf(input.hashCode());
+        }
+    }
+
+    private static String shortError(int code, String body) {
+        if (code == 401 || code == 403) return "کلید API برای TTS نامعتبر است (" + code + ")";
+        if (code == 404) return "مدل یا مسیر /audio/speech در GapGPT پیدا نشد (404)";
+        if (code == 429) return "سهمیه/محدودیت TTS پر شده (429)";
+        String clean = body == null ? "" : body.replaceAll("\\s+", " ").trim();
+        if (clean.length() > 160) clean = clean.substring(0, 160) + "...";
+        return "TTS HTTP " + code + (clean.isEmpty() ? "" : ": " + clean);
+    }
+
+    public File synthesize(String baseUrl, String apiKey, String ttsModel, String voiceName, String text) throws Exception {
+        String base = GeminiRestAgent.normalizeBaseUrl(baseUrl);
         String model = (ttsModel == null || ttsModel.trim().isEmpty())
                 ? "gemini-3.8-flash-lite-tts" : ttsModel.trim();
         String voice = (voiceName == null || voiceName.trim().isEmpty())
                 ? "Aoede" : voiceName.trim();
 
-        String url = "https://generativelanguage.googleapis.com/v1beta/models/"
-                + model + ":generateContent?key=" + apiKey.trim();
+        // Check local cache first (0ms playback & zero API cost for repeated phrases)
+        File cacheDir = new File(appContext.getCacheDir(), "tts_cache");
+        if (!cacheDir.exists()) cacheDir.mkdirs();
+        File cachedFile = new File(cacheDir, hashKey(model + "|" + voice + "|" + text) + ".audio");
+        if (cachedFile.exists() && cachedFile.length() > 256) {
+            return cachedFile;
+        }
 
-        JSONObject part = new JSONObject()
-                .put("text", text)
-                .put("speechMetadata", new JSONObject()
-                        .put("style", "friendly, warm, cheerful, natural colloquial Persian"));
-
+        String url = base + "/audio/speech";
         JSONObject body = new JSONObject()
-                .put("contents", new JSONArray().put(new JSONObject()
-                        .put("parts", new JSONArray().put(part))))
-                .put("generationConfig", new JSONObject()
-                        .put("responseModalities", new JSONArray().put("AUDIO"))
-                        .put("speechConfig", new JSONObject()
-                                .put("voiceConfig", new JSONObject()
-                                        .put("prebuiltVoiceConfig", new JSONObject()
-                                                .put("voiceName", voice)))));
+                .put("model", model)
+                .put("voice", voice)
+                .put("input", text)
+                .put("response_format", "wav");
 
         Request req = new Request.Builder()
                 .url(url)
+                .addHeader("Authorization", "Bearer " + apiKey.trim())
+                .addHeader("Content-Type", "application/json")
                 .post(RequestBody.create(body.toString(), JSON_TYPE))
                 .build();
 
         try (Response resp = httpClient.newCall(req).execute()) {
-            String respStr = resp.body() != null ? resp.body().string() : "";
             if (!resp.isSuccessful()) {
-                throw new Exception("TTS HTTP " + resp.code() + ": " + respStr);
+                String errBody = resp.body() != null ? resp.body().string() : "";
+                throw new Exception(shortError(resp.code(), errBody));
             }
-            JSONObject root = new JSONObject(respStr);
-            JSONArray candidates = root.optJSONArray("candidates");
-            if (candidates == null || candidates.length() == 0) {
-                throw new Exception("TTS empty response");
+            byte[] audioBytes = resp.body() != null ? resp.body().bytes() : new byte[0];
+            if (audioBytes.length < 100) {
+                throw new Exception("فایل صوتی دریافت‌شده خالی است");
             }
-            JSONArray parts = candidates.getJSONObject(0)
-                    .getJSONObject("content")
-                    .getJSONArray("parts");
-            String b64 = null;
-            for (int i = 0; i < parts.length(); i++) {
-                JSONObject inline = parts.getJSONObject(i).optJSONObject("inlineData");
-                if (inline != null && inline.has("data")) {
-                    b64 = inline.getString("data");
-                    break;
-                }
-            }
-            if (b64 == null || b64.isEmpty()) {
-                throw new Exception("TTS audio data missing");
-            }
-            byte[] audioBytes = Base64.decode(b64, Base64.DEFAULT);
-            File outFile = new File(appContext.getCacheDir(), "gemini_reply.wav");
-            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+            try (FileOutputStream fos = new FileOutputStream(cachedFile)) {
                 fos.write(audioBytes);
             }
-            return outFile;
+            return cachedFile;
         }
     }
 
-    public synchronized void playWavFile(File wavFile) {
+    public synchronized void playAudioFile(File audioFile) {
         stop();
         try {
             mediaPlayer = new MediaPlayer();
@@ -110,7 +115,7 @@ public class GeminiTtsClient {
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build());
-            mediaPlayer.setDataSource(wavFile.getAbsolutePath());
+            mediaPlayer.setDataSource(audioFile.getAbsolutePath());
             mediaPlayer.setOnCompletionListener(mp -> stop());
             mediaPlayer.setOnErrorListener((mp, what, extra) -> {
                 Log.e(TAG, "MediaPlayer error: " + what + "/" + extra);
@@ -120,7 +125,7 @@ public class GeminiTtsClient {
             mediaPlayer.prepare();
             mediaPlayer.start();
         } catch (Exception e) {
-            Log.e(TAG, "playWavFile error", e);
+            Log.e(TAG, "playAudioFile error", e);
             stop();
         }
     }
