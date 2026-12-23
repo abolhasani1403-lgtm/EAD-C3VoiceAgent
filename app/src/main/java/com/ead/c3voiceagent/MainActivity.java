@@ -117,8 +117,8 @@ public class MainActivity extends AppCompatActivity {
         String apiKey = prefs.getString(KEY_API, "");
         if (apiKey.isEmpty() || text == null || text.trim().isEmpty()) return;
 
-        String baseUrl = prefs.getString(KEY_BASE_URL, "https://api.gapgpt.app/v1");
-        String ttsModel = prefs.getString(KEY_TTS_MODEL, "gemini-3.8-flash-lite-tts");
+        String baseUrl = prefs.getString(KEY_BASE_URL, "https://api.gapgpt.ir/v1");
+        String ttsModel = prefs.getString(KEY_TTS_MODEL, "gemini-3.8-flash-tts");
         String voiceName = prefs.getString(KEY_VOICE_NAME, "Aoede");
 
         ttsExecutor.execute(() -> {
@@ -251,7 +251,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        String baseUrl = prefs.getString(KEY_BASE_URL, "https://api.gapgpt.app/v1");
+        String baseUrl = prefs.getString(KEY_BASE_URL, "https://api.gapgpt.ir/v1");
         String model = prefs.getString(KEY_MODEL, "gemini-3.8-flash");
         tvConnectionStatus.setText("در حال پاسخ از GapGPT...");
         tvConnectionStatus.setTextColor(getColor(R.color.accent_amber));
@@ -398,11 +398,11 @@ public class MainActivity extends AppCompatActivity {
         CheckBox cbFastLocal = view.findViewById(R.id.cbFastLocal);
         CheckBox cbSpeakReply = view.findViewById(R.id.cbSpeakReply);
 
-        etBaseUrl.setText(prefs.getString(KEY_BASE_URL, "https://api.gapgpt.app/v1"));
+        etBaseUrl.setText(prefs.getString(KEY_BASE_URL, "https://api.gapgpt.ir/v1"));
         etApi.setText(prefs.getString(KEY_API, ""));
         etIp.setText(prefs.getString(KEY_ESP_IP, "192.168.1.50"));
         etModel.setText(prefs.getString(KEY_MODEL, "gemini-3.8-flash"));
-        etTtsModel.setText(prefs.getString(KEY_TTS_MODEL, "gemini-3.8-flash-lite-tts"));
+        etTtsModel.setText(prefs.getString(KEY_TTS_MODEL, "gemini-3.8-flash-tts"));
         etVoice.setText(prefs.getString(KEY_VOICE_NAME, "Aoede"));
         cbFastLocal.setChecked(prefs.getBoolean(KEY_FAST_LOCAL, true));
         cbSpeakReply.setChecked(prefs.getBoolean(KEY_SPEAK_REPLY, true));

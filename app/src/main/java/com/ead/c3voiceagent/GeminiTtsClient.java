@@ -55,7 +55,7 @@ public class GeminiTtsClient {
 
     private static String shortError(int code, String body) {
         if (code == 401 || code == 403) return "کلید API برای TTS نامعتبر است (" + code + ")";
-        if (code == 404) return "مدل یا مسیر /audio/speech در GapGPT پیدا نشد (404)";
+        if (code == 404) { String c = body == null ? "" : body.replaceAll("\\s+", " ").trim(); if (c.length() > 140) c = c.substring(0, 140); return "404: " + c; }
         if (code == 429) return "سهمیه/محدودیت TTS پر شده (429)";
         String clean = body == null ? "" : body.replaceAll("\\s+", " ").trim();
         if (clean.length() > 160) clean = clean.substring(0, 160) + "...";
@@ -65,7 +65,7 @@ public class GeminiTtsClient {
     public File synthesize(String baseUrl, String apiKey, String ttsModel, String voiceName, String text) throws Exception {
         String base = GeminiRestAgent.normalizeBaseUrl(baseUrl);
         String model = (ttsModel == null || ttsModel.trim().isEmpty())
-                ? "gemini-3.8-flash-lite-tts" : ttsModel.trim();
+                ? "gemini-3.8-flash-tts" : ttsModel.trim();
         String voice = (voiceName == null || voiceName.trim().isEmpty())
                 ? "Aoede" : voiceName.trim();
 

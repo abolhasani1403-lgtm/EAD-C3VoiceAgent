@@ -32,7 +32,7 @@ public class GeminiRestAgent {
 
     public static String normalizeBaseUrl(String baseUrl) {
         String s = (baseUrl == null || baseUrl.trim().isEmpty())
-                ? "https://api.gapgpt.app/v1" : baseUrl.trim();
+                ? "https://api.gapgpt.ir/v1" : baseUrl.trim();
         while (s.endsWith("/")) {
             s = s.substring(0, s.length() - 1);
         }
@@ -81,7 +81,7 @@ public class GeminiRestAgent {
                 .put("model", model)
                 .put("messages", messages)
                 .put("temperature", 0.4)
-                .put("max_tokens", 260);
+                .put("max_tokens", 2048);
 
         Request req = new Request.Builder()
                 .url(url)

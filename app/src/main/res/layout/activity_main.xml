@@ -30,7 +30,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="دستیار صوتی خانه V2.3"
+                    android:text="دستیار صوتی خانه V2.4"
                     android:textColor="@color/text_primary"
                     android:textSize="20sp"
                     android:textStyle="bold" />
@@ -329,7 +329,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="130dp"
-                android:text="نسخه V2.3 (GapGPT + کش محلی TTS) آماده است.\nدکمه «بگو» را بزنید و فارسی صحبت کنید (مثلاً: چراغ رو قرمز کن، نور رو کم کن، هوا گرمه کولر رو بزن)."
+                android:text="نسخه V2.4 (GapGPT + max_tokens=2048 + TTS) آماده است.\nدکمه «بگو» را بزنید و فارسی صحبت کنید (مثلاً: چراغ رو قرمز کن، نور رو کم کن، هوا گرمه کولر رو بزن)."
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:lineSpacingExtra="4dp" />
