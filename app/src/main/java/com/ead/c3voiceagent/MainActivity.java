@@ -10,7 +10,6 @@ import android.os.Bundle;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
-import android.speech.tts.TextToSpeech;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -29,8 +28,8 @@ import androidx.core.content.ContextCompat;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.util.ArrayList;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -40,6 +39,8 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_API = "gemini_api_key";
     private static final String KEY_ESP_IP = "esp_ip";
     private static final String KEY_MODEL = "rest_model_name";
+    private static final String KEY_TTS_MODEL = "tts_model_name";
+    private static final String KEY_VOICE_NAME = "tts_voice_name";
     private static final String KEY_FAST_LOCAL = "fast_local";
     private static final String KEY_SPEAK_REPLY = "speak_reply";
     private static final int REQ_RECORD_AUDIO = 101;
@@ -47,11 +48,11 @@ public class MainActivity extends AppCompatActivity {
     private SharedPreferences prefs;
     private Esp32Client espClient;
     private GeminiRestAgent geminiAgent;
+    private GeminiTtsClient geminiTts;
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService ttsExecutor = Executors.newSingleThreadExecutor();
 
     private SpeechRecognizer speechRecognizer;
-    private TextToSpeech tts;
-    private boolean ttsReady = false;
     private boolean isListening = false;
 
     private TextView tvConnectionStatus, tvLightStatus, tvAcStatus, tvMicHint, tvLog;
@@ -71,6 +72,7 @@ public class MainActivity extends AppCompatActivity {
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         espClient = new Esp32Client();
         geminiAgent = new GeminiRestAgent();
+        geminiTts = new GeminiTtsClient(this);
 
         tvConnectionStatus = findViewById(R.id.tvConnectionStatus);
         tvLightStatus = findViewById(R.id.tvLightStatus);
@@ -106,41 +108,27 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btnColorBlue).setOnClickListener(v -> runDirectLight("on", 0, 100, 255, null, null));
         findViewById(R.id.btnAcToggle).setOnClickListener(v -> runDirectAc(currentAcOn ? "off" : "on"));
 
-        initTts();
         initSpeechRecognizer();
         refreshStatusIfConfigured();
     }
 
-    private void initTts() {
-        tts = new TextToSpeech(this, status -> {
-            if (status == TextToSpeech.SUCCESS) {
-                int res = tts.setLanguage(new Locale("fa", "IR"));
-                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    res = tts.setLanguage(new Locale("fa"));
-                }
-                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    ttsReady = false;
-                    runOnUiThread(() -> appendLog("TTS", "صدای فارسی روی گوشی نصب نیست. از تنظیمات گوشی (Text-to-speech → Google → Install voice data) زبان فارسی را دانلود کنید."));
-                } else {
-                    ttsReady = true;
-                    tts.setSpeechRate(1.0f);
-                    tts.setPitch(1.0f);
-                    runOnUiThread(() -> appendLog("TTS", "صدای فارسی دستیار آماده است."));
-                }
-            } else {
-                ttsReady = false;
-                runOnUiThread(() -> appendLog("TTS", "موتور تبدیل متن به گفتار فعال نشد."));
-            }
-        });
-    }
-
     private void speak(String text) {
         if (!prefs.getBoolean(KEY_SPEAK_REPLY, true)) return;
-        if (tts != null && ttsReady && text != null && !text.isEmpty()) {
-            Bundle params = new Bundle();
-            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, params, "c3_reply");
-        }
+        String apiKey = prefs.getString(KEY_API, "");
+        if (apiKey.isEmpty() || text == null || text.trim().isEmpty()) return;
+
+        String ttsModel = prefs.getString(KEY_TTS_MODEL, "gemini-3.8-flash-lite-tts");
+        String voiceName = prefs.getString(KEY_VOICE_NAME, "Aoede");
+
+        ttsExecutor.execute(() -> {
+            try {
+                File wav = geminiTts.synthesizeToWav(apiKey, ttsModel, voiceName, text.trim());
+                runOnUiThread(() -> geminiTts.playWavFile(wav));
+            } catch (Exception e) {
+                final String err = e.getMessage();
+                runOnUiThread(() -> appendLog("TTS خطا", err));
+            }
+        });
     }
 
     private void initSpeechRecognizer() {
@@ -189,6 +177,7 @@ public class MainActivity extends AppCompatActivity {
                     tvMicHint.setText("شنیده شد: " + partial.get(0));
                 }
             }
+
             @Override public void onEvent(int eventType, Bundle params) {}
         });
     }
@@ -220,7 +209,7 @@ public class MainActivity extends AppCompatActivity {
             initSpeechRecognizer();
             if (speechRecognizer == null) return;
         }
-        if (tts != null) tts.stop();
+        geminiTts.stop();
 
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
@@ -228,7 +217,6 @@ public class MainActivity extends AppCompatActivity {
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR");
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        // Extended silence/listening timeouts (+2 seconds more patience)
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L);
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 4000L);
@@ -246,7 +234,7 @@ public class MainActivity extends AppCompatActivity {
         appendLog("شما", text);
         long t0 = System.currentTimeMillis();
 
-        // Stage 1: Instant local bypass for direct commands (<1ms, offline-safe)
+        // Stage 1: Instant local bypass (<1ms, executes on ESP32 immediately)
         if (prefs.getBoolean(KEY_FAST_LOCAL, true)) {
             JSONObject localResult = LocalCommandParser.tryParse(text);
             if (localResult != null) {
@@ -260,7 +248,7 @@ public class MainActivity extends AppCompatActivity {
         // Stage 2: Fast Gemini REST API for conversational/complex sentences
         String apiKey = prefs.getString(KEY_API, "");
         if (apiKey.isEmpty()) {
-            Toast.makeText(this, "برای جملات محاوره‌ای، کلید Gemini API را در تنظیمات وارد کنید", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "کلید Gemini API را در تنظیمات وارد کنید", Toast.LENGTH_LONG).show();
             showSettingsDialog();
             return;
         }
@@ -291,6 +279,9 @@ public class MainActivity extends AppCompatActivity {
         String reply = result.optString("reply", "انجام شد.");
         JSONArray actions = result.optJSONArray("actions");
         String ip = prefs.getString(KEY_ESP_IP, "");
+
+        // Kick off natural Persian speech generation immediately in parallel!
+        speak(reply);
 
         if (actions != null && actions.length() > 0) {
             if (ip.isEmpty()) {
@@ -326,13 +317,11 @@ public class MainActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (uiState != null) updateDeviceUi(uiState);
                     appendLog("دستیار (" + source + " " + elapsed + "ms)", reply);
-                    speak(reply);
                 });
             });
         } else {
             long elapsed = System.currentTimeMillis() - t0;
             appendLog("دستیار (" + source + " " + elapsed + "ms)", reply);
-            speak(reply);
         }
     }
 
@@ -405,23 +394,29 @@ public class MainActivity extends AppCompatActivity {
         EditText etApi = view.findViewById(R.id.etApiKey);
         EditText etIp = view.findViewById(R.id.etEspIp);
         EditText etModel = view.findViewById(R.id.etModelName);
+        EditText etTtsModel = view.findViewById(R.id.etTtsModel);
+        EditText etVoice = view.findViewById(R.id.etVoiceName);
         CheckBox cbFastLocal = view.findViewById(R.id.cbFastLocal);
         CheckBox cbSpeakReply = view.findViewById(R.id.cbSpeakReply);
 
         etApi.setText(prefs.getString(KEY_API, ""));
         etIp.setText(prefs.getString(KEY_ESP_IP, "192.168.1.50"));
         etModel.setText(prefs.getString(KEY_MODEL, "gemini-3.5-flash-lite"));
+        etTtsModel.setText(prefs.getString(KEY_TTS_MODEL, "gemini-3.8-flash-lite-tts"));
+        etVoice.setText(prefs.getString(KEY_VOICE_NAME, "Aoede"));
         cbFastLocal.setChecked(prefs.getBoolean(KEY_FAST_LOCAL, true));
         cbSpeakReply.setChecked(prefs.getBoolean(KEY_SPEAK_REPLY, true));
 
         new AlertDialog.Builder(this)
-                .setTitle("تنظیمات اتصال")
+                .setTitle("تنظیمات اتصال و صدا")
                 .setView(view)
                 .setPositiveButton("ذخیره", (d, w) -> {
                     prefs.edit()
                             .putString(KEY_API, etApi.getText().toString().trim())
                             .putString(KEY_ESP_IP, etIp.getText().toString().trim())
                             .putString(KEY_MODEL, etModel.getText().toString().trim())
+                            .putString(KEY_TTS_MODEL, etTtsModel.getText().toString().trim())
+                            .putString(KEY_VOICE_NAME, etVoice.getText().toString().trim())
                             .putBoolean(KEY_FAST_LOCAL, cbFastLocal.isChecked())
                             .putBoolean(KEY_SPEAK_REPLY, cbSpeakReply.isChecked())
                             .apply();
@@ -459,10 +454,8 @@ public class MainActivity extends AppCompatActivity {
         if (speechRecognizer != null) {
             speechRecognizer.destroy();
         }
-        if (tts != null) {
-            tts.stop();
-            tts.shutdown();
-        }
+        geminiTts.stop();
         ioExecutor.shutdownNow();
+        ttsExecutor.shutdownNow();
     }
 }

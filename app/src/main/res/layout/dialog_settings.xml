@@ -1,72 +1,109 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
-    android:padding="20dp"
     android:layoutDirection="rtl">
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="کلید Gemini API (Google AI Studio)"
-        android:textColor="@color/text_secondary"
-        android:textSize="12sp" />
-
-    <EditText
-        android:id="@+id/etApiKey"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="AIza..."
-        android:inputType="textPassword"
-        android:textDirection="ltr"
-        android:layout_marginBottom="12dp" />
+        android:orientation="vertical"
+        android:padding="20dp">
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="آدرس IP برد ESP32-C3"
-        android:textColor="@color/text_secondary"
-        android:textSize="12sp" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="کلید Gemini API (Google AI Studio)"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
 
-    <EditText
-        android:id="@+id/etEspIp"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:hint="192.168.1.50"
-        android:inputType="textUri"
-        android:textDirection="ltr"
-        android:layout_marginBottom="12dp" />
+        <EditText
+            android:id="@+id/etApiKey"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="AIza..."
+            android:inputType="textPassword"
+            android:textDirection="ltr"
+            android:layout_marginBottom="10dp" />
 
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="مدل سریع Gemini (پیشنهاد: gemini-3.5-flash-lite)"
-        android:textColor="@color/text_secondary"
-        android:textSize="12sp" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="آدرس IP برد ESP32-C3"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
 
-    <EditText
-        android:id="@+id/etModelName"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:hint="gemini-3.5-flash-lite"
-        android:inputType="text"
-        android:textDirection="ltr"
-        android:layout_marginBottom="12dp" />
+        <EditText
+            android:id="@+id/etEspIp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="192.168.1.50"
+            android:inputType="textUri"
+            android:textDirection="ltr"
+            android:layout_marginBottom="10dp" />
 
-    <CheckBox
-        android:id="@+id/cbFastLocal"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="اجرای فوری محلی برای فرمان‌های ساده (۰.۱ ثانیه، بدون اینترنت)"
-        android:textSize="13sp"
-        android:layout_marginBottom="6dp" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="مدل سریع پردازش دستور (gemini-3.5-flash-lite)"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
 
-    <CheckBox
-        android:id="@+id/cbSpeakReply"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="خواندن پاسخ دستیار با صدای فارسی (TTS)"
-        android:textSize="13sp" />
+        <EditText
+            android:id="@+id/etModelName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="gemini-3.5-flash-lite"
+            android:inputType="text"
+            android:textDirection="ltr"
+            android:layout_marginBottom="10dp" />
 
-</LinearLayout>
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="مدل صدای فارسی (gemini-3.8-flash-lite-tts)"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/etTtsModel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="gemini-3.8-flash-lite-tts"
+            android:inputType="text"
+            android:textDirection="ltr"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="نام صدا (Aoede / Kore / Puck / Charon)"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp" />
+
+        <EditText
+            android:id="@+id/etVoiceName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Aoede"
+            android:inputType="text"
+            android:textDirection="ltr"
+            android:layout_marginBottom="10dp" />
+
+        <CheckBox
+            android:id="@+id/cbFastLocal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="اجرای فوری محلی برای فرمان‌های ساده (۰.۱ ثانیه)"
+            android:textSize="13sp"
+            android:layout_marginBottom="6dp" />
+
+        <CheckBox
+            android:id="@+id/cbSpeakReply"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="پخش پاسخ صوتی فارسی با Gemini TTS"
+            android:textSize="13sp" />
+
+    </LinearLayout>
+</ScrollView>
