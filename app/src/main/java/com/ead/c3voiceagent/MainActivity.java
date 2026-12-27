@@ -276,8 +276,43 @@ public class MainActivity extends AppCompatActivity {
         startVoiceListening();
     }
 
+    private Runnable pendingApproval;
+    private long approvalDeadline;
+    private final androidx.activity.result.ActivityResultLauncher<Intent> confirmAccess =
+        registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), result -> {
+            Runnable action = pendingApproval;
+            pendingApproval = null;
+            if (action == null || isFinishing() || isDestroyed()) return;
+            if (result.getResultCode() == RESULT_OK && android.os.SystemClock.elapsedRealtime() < approvalDeadline) {
+                action.run();
+            } else appendLog("امنیت", "درخواست رد شد یا زمان تأیید تمام شد");
+        });
+
+    private void approve(String detail, Runnable action) {
+        if (pendingApproval != null || isFinishing() || isDestroyed() ||
+            !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return;
+        android.app.KeyguardManager kg = getSystemService(android.app.KeyguardManager.class);
+        Intent prompt = kg == null || !kg.isDeviceSecure() ? null : kg.createConfirmDeviceCredentialIntent(
+            "هویت تأیید نشده؛ تأیید با قفل گوشی", detail);
+        if (prompt == null) {
+            Toast.makeText(this,"دسترسی رد شد؛ ابتدا قفل امن گوشی را فعال کنید",Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (live != null) live.stop("برای تأیید درخواست، لایو پایان یافت");
+        pendingApproval = action;
+        approvalDeadline = android.os.SystemClock.elapsedRealtime() + 60000L;
+        try { confirmAccess.launch(prompt); }
+        catch (RuntimeException e) {
+            pendingApproval = null;
+            appendLog("امنیت","تأیید در دسترس نیست؛ دسترسی رد شد");
+        }
+    }
+
     private void startVoiceListening() {
-        if (requestLive) startLive(); else startSingle();
+        boolean forLive = requestLive;
+        approve(forLive ? "یک جلسه لایو برای همه افراد نزدیک گوشی" : "یک فرمان صوتی", () -> {
+            if (forLive) startLive(); else startSingle();
+        });
     }
     private void startSingle() {
         if (speechRecognizer == null) {
@@ -303,7 +338,7 @@ public class MainActivity extends AppCompatActivity {
         String text = etTextCommand.getText().toString().trim();
         if (text.isEmpty()) return;
         etTextCommand.setText("");
-        handleUserCommand(text);
+        approve("ارسال متن: " + text, () -> handleUserCommand(text));
     }
 
     private void handleUserCommand(String text) {
@@ -385,10 +420,18 @@ public class MainActivity extends AppCompatActivity {
                 appendLog("خطا", "آدرس IP برد ESP32-C3 در تنظیمات وارد نشده است.");
                 return;
             }
+            approve("اجرای فرمان روی برد: " + actions, () -> sendApproved(actions, ip, t0, source, reply));
+        } else {
+            if(session!=null)session.reply(id,"فرمانی اجرا نشد");else speak(reply);
+            long elapsed = System.currentTimeMillis() - t0;
+            appendLog("دستیار (" + source + " " + elapsed + "ms)", reply);
+        }
+    }
+
+    private void sendApproved(JSONArray actions, String ip, long t0, String source, String reply) {
             ioExecutor.execute(() -> {
                 JSONObject latestState = null;
                 for (int i = 0; i < actions.length(); i++) {
-                    if(session!=null && session!=live)return;
                     JSONObject act = actions.optJSONObject(i);
                     if (act == null) continue;
                     String device = act.optString("device", "");
@@ -408,23 +451,18 @@ public class MainActivity extends AppCompatActivity {
                     } catch (Exception e) {
                         final String err = e.getMessage();
                         runOnUiThread(() -> appendLog("خطای ESP32", err));
-                        if(session!=null)session.reply(id,"خطای برد؛ اجرا تأیید نشد");return;
+                        return;
                     }
                 }
                 final JSONObject uiState = latestState;
                 final long elapsed = System.currentTimeMillis() - t0;
                 runOnUiThread(() -> {
-                    if(uiState==null){if(session!=null)session.reply(id,"پاسخ برد خالی بود");return;}
+                    if(uiState==null){appendLog("خطا","پاسخ برد خالی بود");return;}
                     updateDeviceUi(uiState);
-                    if(session!=null)session.reply(id,"پاسخ برد: "+uiState);else speak(reply);
+                    speak(reply);
                     appendLog("دستیار (" + source + " " + elapsed + "ms)", reply);
                 });
             });
-        } else {
-            if(session!=null)session.reply(id,"فرمانی اجرا نشد");else speak(reply);
-            long elapsed = System.currentTimeMillis() - t0;
-            appendLog("دستیار (" + source + " " + elapsed + "ms)", reply);
-        }
     }
 
     private void refreshStatusIfConfigured() {
@@ -439,6 +477,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void runDirectLight(String state, Integer r, Integer g, Integer b, Integer bright, Integer step) {
+        approve("چراغ: " + state + " RGB: " + r + "," + g + "," + b + " تغییر شدت: " + step,
+            () -> sendLight(state,r,g,b,bright,step));
+    }
+    private void sendLight(String state, Integer r, Integer g, Integer b, Integer bright, Integer step) {
         String ip = prefs.getString(KEY_ESP_IP, "");
         if (ip.isEmpty()) {
             Toast.makeText(this, "اول IP برد ESP32-C3 را در تنظیمات وارد کنید", Toast.LENGTH_SHORT).show();
@@ -456,6 +498,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void runDirectAc(String state) {
+        approve("کولر: " + state, () -> sendAc(state));
+    }
+    private void sendAc(String state) {
         String ip = prefs.getString(KEY_ESP_IP, "");
         if (ip.isEmpty()) {
             Toast.makeText(this, "اول IP برد ESP32-C3 را در تنظیمات وارد کنید", Toast.LENGTH_SHORT).show();
@@ -491,6 +536,11 @@ public class MainActivity extends AppCompatActivity {
         tvAcStatus.setTextColor(getColor(currentAcOn ? R.color.accent_cyan : R.color.text_secondary));
     }
 
+    boolean enrollmentReady() {
+        return !isListening && live == null && ContextCompat.checkSelfPermission(this,
+                Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    }
+
     private Household household;
     private final androidx.activity.result.ActivityResultLauncher<Intent> unlockUsers =
             registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), result -> {
@@ -505,6 +555,9 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showSettingsDialog() {
+        approve("مشاهده و تغییر تنظیمات", this::openSettings);
+    }
+    private void openSettings() {
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_settings, null);
         view.findViewById(R.id.managePeople).setOnClickListener(v -> {
             android.app.KeyguardManager kg = getSystemService(android.app.KeyguardManager.class);

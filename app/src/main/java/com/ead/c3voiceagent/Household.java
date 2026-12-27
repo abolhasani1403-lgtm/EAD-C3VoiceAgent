@@ -14,17 +14,31 @@ final class Household extends SQLiteOpenHelper {
     private AlertDialog current;
     private static final String[] ROLES = {"مالک", "عضو خانواده", "فرزند", "مهمان"};
     Household(MainActivity a) {
-        super(a.getApplicationContext(), "household.db", null, 1);
+        super(a.getApplicationContext(), "household.db", null, 2);
         activity = a;
     }
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE people (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, role INTEGER NOT NULL CHECK(role BETWEEN 0 AND 3), lamp INTEGER NOT NULL, ac INTEGER NOT NULL)");
         db.execSQL("CREATE UNIQUE INDEX single_owner ON people(role) WHERE role=0");
+        createClips(db);
+    }
+    private void createClips(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE clips (person INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, slot INTEGER NOT NULL CHECK(slot BETWEEN 1 AND 3), sealed TEXT NOT NULL, PRIMARY KEY(person,slot))");
+    }
+    @Override public void onConfigure(SQLiteDatabase db) {
+        db.setForeignKeyConstraintsEnabled(true);
     }
     @Override public void onUpgrade(SQLiteDatabase db,int from,int to) {
-        throw new IllegalStateException("Migration required");
+        if (from == 1 && to == 2) createClips(db);
+        else throw new IllegalStateException("Migration required");
+    }
+    private EnrollmentClip recording;
+    private void cancelRecording() {
+        if (recording != null) recording.cancelled = true;
+        recording = null;
     }
     void lock() {
+        cancelRecording();
         if (current != null) current.dismiss();
         current = null;
         close();
@@ -41,7 +55,89 @@ final class Household extends SQLiteOpenHelper {
         labels.add(ids.isEmpty() ? "＋ ثبت مالک" : "＋ افزودن کاربر");
         current = new AlertDialog.Builder(activity).setTitle("کاربران • مجوزها هنوز اجرا نمی‌شوند")
             .setItems(labels.toArray(new String[0]), (d,i) -> edit(i==ids.size()?0:ids.get(i),ids.isEmpty()))
+            .setNeutralButton("آزمون صدا",(d,i)->testVoice())
             .setNegativeButton("بستن",null).show();
+    }
+    private void testVoice() {
+        current = new AlertDialog.Builder(activity).setTitle("مقایسه آفلاین صدا")
+            .setMessage("با رضایت گوینده، پس از شروع چهار ثانیه صحبت کنید. صدای آزمایش ذخیره نمی‌شود. فقط کاربران با سه نمونه بررسی می‌شوند.")
+            .setNegativeButton("بازگشت",(d,i)->show())
+            .setPositiveButton("شروع",(d,i)-> {
+                if (!activity.enrollmentReady()) {
+                    Toast.makeText(activity,"دسترسی میکروفون را بررسی کنید",Toast.LENGTH_LONG).show(); show(); return;
+                }
+                EnrollmentClip job = new EnrollmentClip(); recording=job;
+                current=new AlertDialog.Builder(activity).setMessage("چهار ثانیه صحبت کنید، سپس منتظر نتیجه بمانید…")
+                    .setCancelable(false).setNegativeButton("لغو",(a,b)->{cancelRecording();show();}).show();
+                new Thread(()->{
+                    String outcome;
+                    try {outcome=SpeakerTest.run(activity.getApplicationContext(),job);}
+                    catch(Exception | LinkageError e){outcome="خطای آزمون: "+e.getClass().getSimpleName();}
+                    final String message=outcome;
+                    activity.runOnUiThread(()->{
+                        if(recording!=job || job.cancelled || activity.isFinishing() || activity.isDestroyed())return;
+                        recording=null;current.dismiss();
+                        current=new AlertDialog.Builder(activity).setMessage(message)
+                            .setPositiveButton("بازگشت",(x,y)->show()).show();
+                    });
+                },"speaker-test").start();
+            }).show();
+    }
+    private void clips(long id) {
+        String[] args = {Long.toString(id)};
+        int count = (int)android.database.DatabaseUtils.longForQuery(getReadableDatabase(),
+                "SELECT COUNT(*) FROM clips WHERE person=?", args);
+        String[] prompts = {"امروز برای ثبت صدای خودم این جمله را می‌خوانم.",
+                "لطفاً چراغ اتاق را روشن کن و رنگ آن را تغییر بده.",
+                "وقتی به خانه رسیدم هوا کمی گرم بود و پنجره را باز کردم."};
+        String message = "نمونه‌ها: " + count + " از ۳\nصدای خام به‌صورت رمزگذاری‌شده روی گوشی می‌ماند. فقط با رضایت گوینده ضبط کنید. این مرحله تشخیص هویت نیست.";
+        AlertDialog.Builder dialog = new AlertDialog.Builder(activity).setTitle("نمونه‌های صدا")
+                .setNegativeButton("بازگشت", (d,i)->edit(id,false));
+        if (count < 3) {
+            message += "\n\nپس از لمس ضبط، طی چهار ثانیه بخوانید:\n" + prompts[count];
+            dialog.setPositiveButton("ضبط با رضایت", (d,i)->capture(id,count+1,prompts[count]));
+        }
+        if (count > 0) dialog.setNeutralButton("حذف نمونه‌ها", (d,i)-> {
+            current = new AlertDialog.Builder(activity).setMessage("همه نمونه‌های این کاربر حذف شوند؟")
+                .setNegativeButton("انصراف",(a,b)->clips(id))
+                .setPositiveButton("حذف",(a,b)-> {
+                    getWritableDatabase().delete("clips","person=?",args);
+                    clips(id);
+                }).show();
+        });
+        current = dialog.setMessage(message).show();
+    }
+    private void capture(long id, int slot, String prompt) {
+        if (!activity.enrollmentReady()) {
+            Toast.makeText(activity,"میکروفون را آزاد کنید و مجوز ضبط صدا را در تنظیمات اندروید بدهید",Toast.LENGTH_LONG).show();
+            clips(id); return;
+        }
+        EnrollmentClip job = new EnrollmentClip();
+        recording = job;
+        current = new AlertDialog.Builder(activity).setTitle("در حال ضبط • ۴ ثانیه")
+                .setMessage(prompt).setCancelable(false)
+                .setNegativeButton("لغو",(d,i)-> {cancelRecording(); clips(id);}).show();
+        new Thread(() -> {
+            String result;
+            try { result = job.record(id,slot); } catch (Exception error) { result = null; }
+            final String sealed = result;
+            activity.runOnUiThread(() -> {
+                if (recording != job || job.cancelled || activity.isFinishing() || activity.isDestroyed()) return;
+                recording = null;
+                current.dismiss();
+                boolean saved = false;
+                if (sealed != null) {
+                    ContentValues row = new ContentValues();
+                    row.put("person",id); row.put("slot",slot); row.put("sealed",sealed);
+                    try {
+                        getWritableDatabase().insertOrThrow("clips",null,row);
+                        saved = true;
+                    } catch (android.database.sqlite.SQLiteException ignored) { }
+                }
+                Toast.makeText(activity, saved ? "نمونه ذخیره شد" : "نمونه ذخیره نشد؛ سطح صدا و دسترسی میکروفون را بررسی کنید", Toast.LENGTH_LONG).show();
+                clips(id);
+            });
+        },"voice-enrollment").start();
     }
     private void edit(long id,boolean first) {
         String[] args = {String.valueOf(id)};
@@ -74,6 +170,12 @@ final class Household extends SQLiteOpenHelper {
         if (owner) {
             lamp.setChecked(true); ac.setChecked(true);
             lamp.setEnabled(false); ac.setEnabled(false);
+        }
+        if (id != 0) {
+            Button voice = new Button(activity);
+            voice.setText("مدیریت نمونه‌های صدا • ابتدا تغییرات را ذخیره کنید");
+            voice.setOnClickListener(v -> { current.dismiss(); clips(id); });
+            panel.addView(voice);
         }
         ScrollView scroll = new ScrollView(activity); scroll.addView(panel);
         AlertDialog.Builder builder = new AlertDialog.Builder(activity).setTitle(owner ? "مالک" : "مشخصات کاربر")
