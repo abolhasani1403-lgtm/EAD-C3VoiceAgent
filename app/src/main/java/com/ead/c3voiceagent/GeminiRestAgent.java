@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Fast, rock-solid OpenAI-compatible client for GapGPT API (/v1/chat/completions).
+ * Fast, rock-solid OpenAI-compatible client for Google Gemini API (/v1/chat/completions).
  * Works directly without VPN and returns structured JSON: {reply, actions[]}.
  */
 public class GeminiRestAgent {
@@ -30,14 +30,6 @@ public class GeminiRestAgent {
                 .build();
     }
 
-    public static String normalizeBaseUrl(String baseUrl) {
-        String s = (baseUrl == null || baseUrl.trim().isEmpty())
-                ? "https://api.gapgpt.ir/v1" : baseUrl.trim();
-        while (s.endsWith("/")) {
-            s = s.substring(0, s.length() - 1);
-        }
-        return s;
-    }
 
     private static String shortError(int code, String body) {
         if (code == 401 || code == 403) return "کلید API نامعتبر است (HTTP " + code + ")";
@@ -49,9 +41,9 @@ public class GeminiRestAgent {
     }
 
     public JSONObject send(String baseUrl, String apiKey, String modelName, String userText, JSONObject currentState) throws Exception {
-        String base = normalizeBaseUrl(baseUrl);
+        String base = "https://generativelanguage.googleapis.com/v1beta/openai";
         String model = (modelName == null || modelName.trim().isEmpty())
-                ? "gemini-3.8-flash" : modelName.trim();
+                ? "gemini-3.5-flash-lite" : modelName.trim();
 
         String url = base + "/chat/completions";
         String stateStr = currentState != null ? currentState.toString() : "{}";
@@ -80,7 +72,8 @@ public class GeminiRestAgent {
         JSONObject body = new JSONObject()
                 .put("model", model)
                 .put("messages", messages)
-                .put("temperature", 0.4)
+                .put("response_format", new JSONObject().put("type", "json_object"))
+                .put("temperature", 0.2)
                 .put("max_tokens", 2048);
 
         Request req = new Request.Builder()
