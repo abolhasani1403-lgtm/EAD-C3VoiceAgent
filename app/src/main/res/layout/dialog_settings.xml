@@ -35,6 +35,7 @@
 
         <EditText
             android:id="@+id/etApiKey"
+            android:saveEnabled="false"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:hint="Google API key"
@@ -105,6 +106,33 @@
             android:inputType="text"
             android:textDirection="ltr"
             android:layout_marginBottom="10dp" />
+
+        <Button
+            android:id="@+id/managePeople"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="مدیریت مالک و کاربران" />
+
+        <EditText
+            android:id="@+id/liveNotes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="یادداشت حافظهٔ لایو؛ مثلاً نام دستیار و سبک پاسخ"
+            android:inputType="textMultiLine"
+            android:saveEnabled="false"
+            android:maxLength="1500"
+            android:minLines="2" />
+        <CheckBox
+            android:id="@+id/shareNotes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="ارسال یادداشت به Gemini در شروع هر گفتگوی زنده؛ مشترک بین همهٔ گویندگان" />
+
+        <CheckBox
+            android:id="@+id/learnNotes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="ذخیرهٔ خودکار ترجیحات گفتگو از همهٔ گویندگان در یادداشت مشترک (ممکن است مدل اشتباه کند)" />
 
         <CheckBox
             android:id="@+id/cbFastLocal"

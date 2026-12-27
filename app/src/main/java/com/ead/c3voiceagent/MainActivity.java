@@ -37,6 +37,36 @@ public class MainActivity extends AppCompatActivity {
 
     private static final String PREFS_NAME = "c3_voice_prefs_v23";
     private static final String KEY_API = "google_api_key";
+    private static final String SECRET = "api.encrypted";
+    private static final String MEMORY = "live.notes.encrypted";
+    private static final String LEARN = "live.learn.preferences";
+    private boolean learningEnabled() {
+        return prefs.getBoolean(SHARE,false) && prefs.getBoolean(LEARN,false);
+    }
+    private String rememberPreference(String raw) {
+        if (!learningEnabled()) return "ذخیره خودکار غیرفعال است";
+        String item = raw.trim().replaceAll("\\s+", " ");
+        if (item.isEmpty() || item.length()>180) return "یادداشت نامعتبر است";
+        try {
+            String old = PrivateSettings.open(MEMORY,prefs.getString(MEMORY,""));
+            for (String line : old.split("\\n")) if (line.trim().equals(item)) return "قبلاً ثبت شده";
+            String next = old.isEmpty() ? item : old + "\n" + item;
+            if (next.length()>1500) return "حافظه پر است؛ یادداشت‌ها را در تنظیمات ویرایش کنید";
+            prefs.edit().putString(MEMORY,PrivateSettings.seal(MEMORY,next)).apply();
+            appendLog("حافظه", "یک ترجیح به یادداشت‌های مشترک اضافه شد");
+            return "در حافظه مشترک ثبت شد";
+        } catch (Exception ex) { return "ثبت انجام نشد"; }
+    }
+    private static final String SHARE = "live.share.notes";
+
+    private String readPrivate(String field) {
+        try {
+            return PrivateSettings.open(field, prefs.getString(field, ""));
+        } catch (Exception ex) {
+            Toast.makeText(this, "خواندن تنظیمات رمزگذاری‌شده ممکن نیست؛ قبل از ذخیره اطلاعات را دوباره وارد کنید", Toast.LENGTH_LONG).show();
+            return "";
+        }
+    }
     private static final String KEY_ESP_IP = "esp_ip";
     private static final String KEY_MODEL = "google_control";
     private static final String KEY_TTS_MODEL = "google_live";
@@ -57,7 +87,8 @@ public class MainActivity extends AppCompatActivity {
 
     private TextView tvConnectionStatus, tvLightStatus, tvAcStatus, tvMicHint, tvLog;
     private View viewLightDot;
-    private AppCompatButton btnMicToggle;
+    private AppCompatButton btnMicToggle, btnLive;
+    private boolean requestLive;
     private EditText etTextCommand;
 
     private JSONObject lastDeviceState = new JSONObject();
@@ -70,6 +101,14 @@ public class MainActivity extends AppCompatActivity {
         setContentView(R.layout.activity_main);
 
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        if (prefs.contains(KEY_API) && !prefs.contains(SECRET)) {
+            try {
+                String encrypted = PrivateSettings.seal(SECRET, prefs.getString(KEY_API, ""));
+                prefs.edit().putString(SECRET, encrypted).remove(KEY_API).apply();
+            } catch (Exception ex) {
+                Toast.makeText(this, "انتقال کلید انجام نشد؛ تنظیمات را دوباره ذخیره کنید", Toast.LENGTH_LONG).show();
+            }
+        }
         espClient = new Esp32Client();
         aiAgent = new GeminiRestAgent();
         ttsClient = new android.speech.tts.TextToSpeech(this, status -> {
@@ -85,13 +124,18 @@ public class MainActivity extends AppCompatActivity {
         btnMicToggle = findViewById(R.id.btnMicToggle);
         etTextCommand = findViewById(R.id.etTextCommand);
 
-        findViewById(R.id.btnSettings).setOnClickListener(v -> showSettingsDialog());
+        findViewById(R.id.btnSettings).setOnClickListener(v -> {
+            if (live != null) live.stop("برای ویرایش تنظیمات، لایو متوقف شد");
+            showSettingsDialog();
+        });
         findViewById(R.id.btnClearLog).setOnClickListener(v -> {
             logBuffer.setLength(0);
             tvLog.setText("گزارش پاک شد.");
         });
 
-        btnMicToggle.setOnClickListener(v -> onMicButtonTapped());
+        btnLive = findViewById(R.id.btnLive);
+        btnMicToggle.setOnClickListener(v -> onMicButtonTapped(false));
+        btnLive.setOnClickListener(v -> onMicButtonTapped(true));
         findViewById(R.id.btnSendText).setOnClickListener(v -> submitTextInput());
         etTextCommand.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND) {
@@ -171,7 +215,11 @@ public class MainActivity extends AppCompatActivity {
     private void setListeningUi(boolean listening, String hint) {
         isListening = listening;
         btnMicToggle.setBackgroundResource(listening ? R.drawable.mic_btn_active : R.drawable.mic_btn_idle);
-        btnMicToggle.setText(listening ? "گوش..." : "بگو");
+        btnMicToggle.setText(listening ? "توقف" : "فرمان تکی");
+        btnLive.setEnabled(!listening);
+        btnMicToggle.setEnabled(live == null);
+        btnLive.setBackgroundResource(live == null ? R.drawable.mic_btn_idle : R.drawable.live_active);
+        btnLive.setText(live == null ? "گفتگوی زنده" : "پایان لایو");
         tvMicHint.setText(hint);
     }
 
@@ -180,16 +228,21 @@ public class MainActivity extends AppCompatActivity {
         super.onStop();
     }
     private void startLive(){
-        String key=prefs.getString(KEY_API,"");
+        String key=readPrivate(SECRET);
         if(key.isEmpty()){showSettingsDialog();return;}
         if(speechRecognizer!=null)speechRecognizer.cancel();
         ttsClient.stop();
         GeminiLiveClient session=new GeminiLiveClient(new GeminiLiveClient.Events(){
             public void status(String text,boolean ended){runOnUiThread(()->{
                 if(ended)live=null;
-                setListeningUi(false,text);if(!ended)btnMicToggle.setText("پایان");
+                setListeningUi(false,text);
                 appendLog("Live",text);
             });}
+            public void remember(GeminiLiveClient source,String id,String text){
+                runOnUiThread(() -> {
+                    if (source == live) source.replyTool(id,"remember",rememberPreference(text));
+                });
+            }
             public void command(String id,String text){runOnUiThread(()->{
                 GeminiLiveClient active=live;if(active==null)return;
                 appendLog("درخواست Live",text);
@@ -202,11 +255,12 @@ public class MainActivity extends AppCompatActivity {
                 });
             });}
         });
-        live=session;tvMicHint.setText("اتصال به Live… لمس برای لغو");
-        try{session.start(key,prefs.getString(KEY_TTS_MODEL,"gemini-live-1"),prefs.getString(KEY_VOICE_NAME,""));}
+        live=session;setListeningUi(false,"اتصال به Live… لمس برای لغو");
+        try{session.start(key,prefs.getString(KEY_TTS_MODEL,"gemini-live-1"),prefs.getString(KEY_VOICE_NAME,""), prefs.getBoolean(SHARE,false) ? readPrivate(MEMORY) : "", learningEnabled());}
         catch(Exception e){session.stop("خطای تنظیمات Live");}
     }
-    private void onMicButtonTapped() {
+    private void onMicButtonTapped(boolean wantLive) {
+        requestLive = wantLive;
         if(live!=null){live.stop("پایان لایو");return;}
         if (isListening) {
             if (speechRecognizer != null) speechRecognizer.stopListening();
@@ -223,7 +277,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void startVoiceListening() {
-        new AlertDialog.Builder(this).setTitle("حالت میکروفون").setItems(new String[]{"فرمان تکی","مکالمه زنده با گوگل"},(d,i)->{if(i==0)startSingle();else startLive();}).show();
+        if (requestLive) startLive(); else startSingle();
     }
     private void startSingle() {
         if (speechRecognizer == null) {
@@ -241,6 +295,7 @@ public class MainActivity extends AppCompatActivity {
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500L);
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L);
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 4000L);
+        setListeningUi(true, "در حال شروع تشخیص گفتار…");
         speechRecognizer.startListening(intent);
     }
 
@@ -265,7 +320,7 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
-        String apiKey = prefs.getString(KEY_API, "");
+        String apiKey = readPrivate(SECRET);
         if (apiKey.isEmpty()) {
             Toast.makeText(this, "کلید API گوگل را در تنظیمات وارد کنید", Toast.LENGTH_LONG).show();
             showSettingsDialog();
@@ -436,8 +491,30 @@ public class MainActivity extends AppCompatActivity {
         tvAcStatus.setTextColor(getColor(currentAcOn ? R.color.accent_cyan : R.color.text_secondary));
     }
 
+    private Household household;
+    private final androidx.activity.result.ActivityResultLauncher<Intent> unlockUsers =
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() != RESULT_OK || isFinishing()) return;
+                if (household == null) household = new Household(this);
+                household.show();
+            });
+
+    @Override protected void onPause() {
+        if (household != null) household.lock();
+        super.onPause();
+    }
+
     private void showSettingsDialog() {
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_settings, null);
+        view.findViewById(R.id.managePeople).setOnClickListener(v -> {
+            android.app.KeyguardManager kg = getSystemService(android.app.KeyguardManager.class);
+            Intent prompt = kg == null ? null : kg.createConfirmDeviceCredentialIntent("مدیریت کاربران", "قفل گوشی را تأیید کنید");
+            if (prompt == null) {
+                Toast.makeText(this,"ابتدا برای گوشی قفل امن تنظیم کنید",Toast.LENGTH_LONG).show();
+                return;
+            }
+            unlockUsers.launch(prompt);
+        });
         EditText etBaseUrl = view.findViewById(R.id.etBaseUrl);
         EditText etApi = view.findViewById(R.id.etApiKey);
         EditText etIp = view.findViewById(R.id.etEspIp);
@@ -448,7 +525,19 @@ public class MainActivity extends AppCompatActivity {
         CheckBox cbSpeakReply = view.findViewById(R.id.cbSpeakReply);
 
         etBaseUrl.setText("https://generativelanguage.googleapis.com/v1beta/openai");etBaseUrl.setEnabled(false);
-        etApi.setText(prefs.getString(KEY_API, ""));
+        EditText notes = view.findViewById(R.id.liveNotes);
+        android.widget.CheckBox share = view.findViewById(R.id.shareNotes);
+        android.widget.CheckBox learn = view.findViewById(R.id.learnNotes);
+        learn.setChecked(learningEnabled());
+        learn.setEnabled(share.isChecked());
+        share.setOnCheckedChangeListener((button,enabled) -> {
+            learn.setEnabled(enabled);
+            if (!enabled) learn.setChecked(false);
+        });
+        notes.setText(readPrivate(MEMORY));
+        share.setChecked(prefs.getBoolean(SHARE, false));
+        learn.setEnabled(share.isChecked());
+        etApi.setText(readPrivate(SECRET));
         etIp.setText(prefs.getString(KEY_ESP_IP, "192.168.1.50"));
         etModel.setText(prefs.getString(KEY_MODEL, "gemini-3.5-flash-lite"));
         etTtsModel.setText(prefs.getString(KEY_TTS_MODEL, "gemini-live-1"));
@@ -460,8 +549,19 @@ public class MainActivity extends AppCompatActivity {
                 .setTitle("تنظیمات Gemini و ESP32")
                 .setView(view)
                 .setPositiveButton("ذخیره", (d, w) -> {
-                    prefs.edit()
-                            .putString(KEY_API, etApi.getText().toString().trim())
+                    String encryptedApi, encryptedNotes;
+                    try {
+                        encryptedApi = PrivateSettings.seal(SECRET, etApi.getText().toString().trim());
+                        encryptedNotes = PrivateSettings.seal(MEMORY, notes.getText().toString().trim());
+                    } catch (Exception ex) {
+                        Toast.makeText(this, "رمزگذاری ناموفق بود؛ تغییرات ذخیره نشد", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    prefs.edit().remove(KEY_API)
+                            .putString(SECRET, encryptedApi)
+                            .putString(MEMORY, encryptedNotes)
+                            .putBoolean(LEARN, share.isChecked() && learn.isChecked())
+                            .putBoolean(SHARE, share.isChecked())
                             .putString(KEY_ESP_IP, etIp.getText().toString().trim())
                             .putString(KEY_MODEL, etModel.getText().toString().trim())
                             .putString(KEY_TTS_MODEL, etTtsModel.getText().toString().trim())
