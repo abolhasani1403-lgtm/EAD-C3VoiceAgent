@@ -133,7 +133,7 @@ public class MainActivity extends AppCompatActivity {
 
         btnLive = findViewById(R.id.btnLive);
         btnMicToggle.setOnClickListener(v -> onMicButtonTapped(false));
-        btnLive.setOnClickListener(v -> onMicButtonTapped(true));
+        btnLive.setEnabled(false); // Live • privacy off
         initSpeechRecognizer();
         refreshStatusIfConfigured();
     }
@@ -194,7 +194,7 @@ public class MainActivity extends AppCompatActivity {
                         runOnUiThread(()->{
                             if(!isDestroyed() && !isFinishing() && live==null && hasWindowFocus()){
                                 appendLog(label,text);
-                                handleUserCommand(text);
+                                handleUserCommand(text,label,grant);
                             }
                         });
                     });
@@ -217,10 +217,10 @@ public class MainActivity extends AppCompatActivity {
         isListening = listening;
         btnMicToggle.setBackgroundResource(listening ? R.drawable.mic_btn_active : R.drawable.mic_btn_idle);
         btnMicToggle.setText(listening ? "توقف" : "فرمان تکی");
-        btnLive.setEnabled(!listening);
+        btnLive.setEnabled(false);
         btnMicToggle.setEnabled(live == null);
         btnLive.setBackgroundResource(live == null ? R.drawable.mic_btn_idle : R.drawable.live_active);
-        btnLive.setText(live == null ? "گفتگوی زنده" : "پایان لایو");
+        btnLive.setText("لایو غیرفعال • حریم خصوصی");
         tvMicHint.setText(hint);
     }
 
@@ -228,13 +228,21 @@ public class MainActivity extends AppCompatActivity {
         if(live!=null)live.stop("پایان لایو");
         super.onStop();
     }
-    private void startLive(){startLive(0,"");}
-    void personalLive(long profile,String notes){
-        if(live!=null||isListening||ContextCompat.checkSelfPermission(this,Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
-            Toast.makeText(this,"ابتدا میکروفون را فعال و مکالمه قبلی را پایان دهید",Toast.LENGTH_LONG).show();return;
-        }
-        startLive(profile,notes);
+    private static final class Grant {
+        final long person,end=android.os.SystemClock.elapsedRealtime()+1800000L;
+        final boolean learn; String notes;
+        Grant(long p,String n,boolean l){person=p;notes=n;learn=l;}
     }
+    private volatile Grant grant;
+    private boolean validGrant(Grant g){return g!=null && g==grant && android.os.SystemClock.elapsedRealtime()<g.end;}
+    void activate(long profile,String notes,boolean sharing,boolean learning){
+        if(household==null||!household.permits(profile,new JSONArray())){Toast.makeText(this,"دسترسی منقضی یا مسدود است",Toast.LENGTH_LONG).show();return;}
+        boolean send=sharing&&prefs.getBoolean(SHARE,false);
+        Grant g=new Grant(profile,send?notes:"",send&&learning&&learningEnabled());grant=g;
+        tvMicHint.setText("نشست شخصی فعال • ۳۰ دقیقه • با خروج بسته می‌شود");
+        tvMicHint.postDelayed(()->{if(grant==g){grant=null;if(live!=null)live.stop("اتمام نشست");tvMicHint.setText("مهمان");}},1800000L);
+    }
+    private void startLive(){ tvMicHint.setText("ارسال صوت غیرفعال است"); }
     private long liveEpoch,liveProfile;
     private void startLive(long profile,String notes){
         String key=readPrivate(SECRET);
@@ -243,6 +251,7 @@ public class MainActivity extends AppCompatActivity {
         ttsClient.stop();
         long epoch=++liveEpoch;
         liveProfile=profile;
+        Grant activeGrant=profile==0?null:grant;
         GeminiLiveClient session=new GeminiLiveClient(new GeminiLiveClient.Events(){
             public void status(String text,boolean ended){runOnUiThread(()->{
                 if(epoch!=liveEpoch)return;
@@ -250,9 +259,16 @@ public class MainActivity extends AppCompatActivity {
                 setListeningUi(false,text);
                 appendLog("Live",text);
             });}
-            public void remember(GeminiLiveClient source,String id,String text){
-                runOnUiThread(() -> {
-                    if (source == live) source.replyTool(id,"remember",rememberPreference(text));
+            public void remember(GeminiLiveClient source,String id,String text,byte[] audio){
+                ioExecutor.execute(()->{
+                    String label=SpeakerTest.displayName(getApplicationContext(),audio);
+                    runOnUiThread(()->{
+                        if(source!=live)return;
+                        boolean ok=validGrant(activeGrant)&&activeGrant.learn&&household.matches(profile,label)&&household.permits(profile,new JSONArray());
+                        String answer=ok?household.remember(profile,text):"ذخیره نشد";
+                        if("ذخیره شد".equals(answer))activeGrant.notes=(activeGrant.notes+"\n"+text.trim()).trim();
+                        source.replyTool(id,"remember",answer);
+                    });
                 });
             }
             public void command(GeminiLiveClient active,String id,String text,byte[] hint){runOnUiThread(()->{
@@ -263,13 +279,13 @@ public class MainActivity extends AppCompatActivity {
                     runOnUiThread(()->{if(live==active)appendLog(label+" • Live",text);});
                     try{
                         JSONObject result=aiAgent.send("",key,prefs.getString(KEY_MODEL,"gemini-3.5-flash-lite"),text,lastDeviceState);
-                        runOnUiThread(()->{if(live==active)executeAgentResult(result,System.currentTimeMillis(),"Live",active,id);});
+                        runOnUiThread(()->{if(live==active)executeAgentResult(result,System.currentTimeMillis(),"Live",active,id,label,activeGrant);});
                     }catch(Exception e){active.reply(id,"خطای مدل کنترل");runOnUiThread(()->appendLog("خطا",e.getMessage()));}
                 });
             });}
         });
         live=session;setListeningUi(false,"اتصال به Live… لمس برای لغو");
-        try{session.start(key,prefs.getString(KEY_TTS_MODEL,"gemini-live-1"),prefs.getString(KEY_VOICE_NAME,""), notes, false);}
+        try{session.start(key,prefs.getString(KEY_TTS_MODEL,"gemini-live-1"),prefs.getString(KEY_VOICE_NAME,""), notes, validGrant(activeGrant)&&activeGrant.learn);}
         catch(Exception e){session.stop("خطای تنظیمات Live");}
     }
     private void onMicButtonTapped(boolean wantLive) {
@@ -345,7 +361,7 @@ public class MainActivity extends AppCompatActivity {
         speechRecognizer.startListening(intent);
     }
 
-    private void handleUserCommand(String text) {
+    private void handleUserCommand(String text,String label,Grant ticket) {
         long t0 = System.currentTimeMillis();
 
         if (prefs.getBoolean(KEY_FAST_LOCAL, true)) {
@@ -353,7 +369,7 @@ public class MainActivity extends AppCompatActivity {
             if (localResult != null) {
                 tvConnectionStatus.setText("تشخیص فرمان محلی");
                 tvConnectionStatus.setTextColor(getColor(R.color.accent_green));
-                executeAgentResult(localResult, t0, "محلی");
+                executeAgentResult(localResult,t0,"محلی",null,null,label,ticket);
                 return;
             }
         }
@@ -375,7 +391,7 @@ public class MainActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     tvConnectionStatus.setText("آماده — پاسخ در " + (System.currentTimeMillis() - t0) + "ms");
                     tvConnectionStatus.setTextColor(getColor(R.color.accent_green));
-                    executeAgentResult(result, t0, "Gemini");
+                    executeAgentResult(result,t0,"Gemini",null,null,label,ticket);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -387,9 +403,7 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void executeAgentResult(JSONObject result, long t0, String source) {
-        executeAgentResult(result,t0,source,null,null);
-    }
+
     private boolean valid(JSONArray list){
         if(list.length()>6)return false;
         for(int i=0;i<list.length();i++){
@@ -408,7 +422,7 @@ public class MainActivity extends AppCompatActivity {
             if(!useful)return false;
         }return true;
     }
-    private void executeAgentResult(JSONObject result,long t0,String source,GeminiLiveClient session,String id){
+    private void executeAgentResult(JSONObject result,long t0,String source,GeminiLiveClient session,String id,String label,Grant ticket){
         String reply = result.optString("reply", "پاسخی دریافت نشد");
         JSONArray actions = result.optJSONArray("actions");
         String ip = prefs.getString(KEY_ESP_IP, "");
@@ -422,26 +436,11 @@ public class MainActivity extends AppCompatActivity {
                 appendLog("خطا", "آدرس IP برد ESP32-C3 در تنظیمات وارد نشده است.");
                 return;
             }
-            long profile=session==null?0:liveProfile;
-            if(profile!=0 && (household==null||!household.permits(profile,actions))){
-                String blocked="این فرمان خارج از مجوز یا زمان اعتبار پروفایل است.";
-                appendLog("دستیار",blocked);session.reply(id,blocked);return;
+            if(!validGrant(ticket)||household==null||!household.matches(ticket.person,label)||!household.permits(ticket.person,actions)){
+                String blocked="فرمان اجرا نشد؛ نشست، تطبیق صدا یا مجوز معتبر نیست.";
+                appendLog("دستیار",blocked);if(session!=null)session.reply(id,blocked);else speak(blocked);return;
             }
-            String denial="برای اجرای فرمان، تأیید یک‌باره در تنظیمات لازم است.";
-            appendLog("دستیار",denial);
-            if(session!=null)session.reply(id,denial); else speak(denial);
-            // Only explicit review behind the device credential can dispatch this batch.
-            long expires=android.os.SystemClock.elapsedRealtime()+60000L;
-            reviewRequest=()->{
-                if(android.os.SystemClock.elapsedRealtime()>=expires){openSettings();return;}
-                reviewDialog=new AlertDialog.Builder(this).setTitle("تنظیمات • درخواست صوتی تأیید نشده")
-                    .setMessage("هویت گوینده تأیید نشده است. فقط در صورت موافقت با همه عملیات، یک بار تأیید کنید.\n"+ip+"\n"+actions)
-                    .setPositiveButton("تأیید یک‌باره",(d,w)->{
-                        if(android.os.SystemClock.elapsedRealtime()<expires && ip.equals(prefs.getString(KEY_ESP_IP,"")) && (profile==0 || (household!=null && household.permits(profile,actions))))
-                            sendApproved(actions,ip,System.currentTimeMillis(),source,"فرمان تأییدشده اجرا شد");
-                        else appendLog("سیستم","درخواست منقضی شد");
-                    }).setNegativeButton("رد و ورود به تنظیمات",(d,w)->openSettings()).show();
-            };
+            sendApproved(actions,ip,t0,source,"فرمان اجرا شد",ticket,session,id);
         } else {
             if(session!=null)session.reply(id,"فرمانی اجرا نشد");else speak(reply);
             long elapsed = System.currentTimeMillis() - t0;
@@ -449,10 +448,11 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void sendApproved(JSONArray actions, String ip, long t0, String source, String reply) {
+    private void sendApproved(JSONArray actions, String ip, long t0, String source, String reply,Grant ticket,GeminiLiveClient session,String id) {
             ioExecutor.execute(() -> {
                 JSONObject latestState = null;
                 for (int i = 0; i < actions.length(); i++) {
+                    if(!validGrant(ticket)||(session!=null&&live!=session)||!household.permits(ticket.person,actions)||!ip.equals(prefs.getString(KEY_ESP_IP,""))){if(session!=null)session.reply(id,"دسترسی پایان یافت");return;}
                     JSONObject act = actions.optJSONObject(i);
                     if (act == null) continue;
                     String device = act.optString("device", "");
@@ -471,6 +471,7 @@ public class MainActivity extends AppCompatActivity {
                         }
                     } catch (Exception e) {
                         final String err = e.getMessage();
+                        if(session!=null)session.reply(id,"خطای ارتباط با برد");
                         runOnUiThread(() -> appendLog("خطای ESP32", err));
                         return;
                     }
@@ -478,9 +479,10 @@ public class MainActivity extends AppCompatActivity {
                 final JSONObject uiState = latestState;
                 final long elapsed = System.currentTimeMillis() - t0;
                 runOnUiThread(() -> {
+                    if(session!=null)session.reply(id,uiState==null?"پاسخ برد خالی بود":reply);
                     if(uiState==null){appendLog("خطا","پاسخ برد خالی بود");return;}
                     updateDeviceUi(uiState);
-                    speak(reply);
+                    if(session==null)speak(reply);
                     appendLog("دستیار (" + source + " " + elapsed + "ms)", reply);
                 });
             });
@@ -529,11 +531,10 @@ public class MainActivity extends AppCompatActivity {
                 household.show();
             });
 
-    private Runnable reviewRequest;
-    private AlertDialog reviewDialog, settingsDialog;
+    private AlertDialog settingsDialog;
     @Override protected void onPause() {
         if(liveProfile!=0 && live!=null)live.stop("پایان لایو شخصی");
-        if(reviewDialog!=null)reviewDialog.dismiss();
+        grant=null;
         if(settingsDialog!=null)settingsDialog.dismiss();
         clearHint();
         if (household != null) household.lock();
@@ -541,11 +542,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showSettingsDialog() {
-        Runnable request=reviewRequest;
-        reviewRequest=null;
-        approve("مشاهده و تغییر تنظیمات", ()->{
-            if(request!=null)request.run(); else openSettings();
-        });
+        grant=null;
+        approve("مشاهده و تغییر تنظیمات",this::openSettings);
     }
     private void openSettings() {
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_settings, null);
@@ -571,6 +569,7 @@ public class MainActivity extends AppCompatActivity {
         EditText notes = view.findViewById(R.id.liveNotes);
         android.widget.CheckBox share = view.findViewById(R.id.shareNotes);
         android.widget.CheckBox learn = view.findViewById(R.id.learnNotes);
+        share.setChecked(prefs.getBoolean(SHARE,false));
         learn.setChecked(learningEnabled());
         learn.setEnabled(share.isChecked());
         share.setOnCheckedChangeListener((button,enabled) -> {
@@ -578,11 +577,9 @@ public class MainActivity extends AppCompatActivity {
             if (!enabled) learn.setChecked(false);
         });
         notes.setText(readPrivate(MEMORY));
-        share.setChecked(false);
-        share.setEnabled(false);
-        share.setText("اشتراک حافظه در لایو مهمان غیرفعال است");
-        learn.setChecked(false);
-        learn.setEnabled(false);
+        notes.setHint("یادداشت مشترک قدیمی • فقط محلی");
+        share.setText("اجازه ارسال حافظه پروفایل‌های منتخب به Gemini");
+        learn.setText("اجازه ذخیره خودکار در پروفایل‌های منتخب");
         etApi.setText(readPrivate(SECRET));
         etIp.setText(prefs.getString(KEY_ESP_IP, "192.168.1.50"));
         etModel.setText(prefs.getString(KEY_MODEL, "gemini-3.5-flash-lite"));
@@ -606,6 +603,7 @@ public class MainActivity extends AppCompatActivity {
                     prefs.edit().remove(KEY_API)
                             .putString(SECRET, encryptedApi)
                             .putString(MEMORY, encryptedNotes)
+                            .putBoolean(SHARE,share.isChecked()).putBoolean(LEARN,share.isChecked()&&learn.isChecked())
                             .putString(KEY_ESP_IP, etIp.getText().toString().trim())
                             .putString(KEY_MODEL, etModel.getText().toString().trim())
                             .putString(KEY_TTS_MODEL, etTtsModel.getText().toString().trim())

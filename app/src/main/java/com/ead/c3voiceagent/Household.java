@@ -14,14 +14,37 @@ final class Household extends SQLiteOpenHelper {
     private AlertDialog current;
     private static final String[] ROLES = {"مالک", "عضو خانواده", "فرزند", "مهمان"};
     Household(MainActivity a) {
-        super(a.getApplicationContext(), "household.db", null, 3);
+        super(a.getApplicationContext(), "household.db", null, 4);
         activity = a;
     }
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE people (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, role INTEGER NOT NULL CHECK(role BETWEEN 0 AND 3), lamp INTEGER NOT NULL, ac INTEGER NOT NULL)");
         db.execSQL("CREATE UNIQUE INDEX single_owner ON people(role) WHERE role=0");
         createClips(db);
-        addProfiles(db);
+        addProfiles(db); addMemory(db);
+    }
+    private void addMemory(SQLiteDatabase db){
+        db.execSQL("ALTER TABLE people ADD COLUMN sharing INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE people ADD COLUMN learning INTEGER NOT NULL DEFAULT 0");
+    }
+    boolean matches(long id,String label){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT name FROM people WHERE id=? AND role<>3",new String[]{""+id})){
+            return c.moveToFirst() && (c.getString(0)+" (احتمالی)").equals(label);
+        }catch(Exception e){return false;}
+    }
+    String remember(long id,String raw){
+        String[] args={""+id};
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT notes FROM people WHERE id=? AND role<>3 AND sharing=1 AND learning=1",args)){
+            String text=raw.trim();
+            if(!c.moveToFirst()||text.isEmpty()||text.length()>150)return "ذخیره نشد";
+            String field="profile."+id;
+            String old=c.getString(0).isEmpty()?"":PrivateSettings.open(field,c.getString(0));
+            if(old.contains(text))return "قبلا ثبت شده";
+            String next=(old+"\n"+text).trim();
+            if(next.length()>700)return "حافظه پر است";
+            ContentValues values=new ContentValues();values.put("notes",PrivateSettings.seal(field,next));
+            return getWritableDatabase().update("people",values,"id=?",args)==1?"ذخیره شد":"ذخیره نشد";
+        }catch(Exception e){return "خطای حافظه";}
     }
     private void addProfiles(SQLiteDatabase db){
         db.execSQL("ALTER TABLE people ADD COLUMN notes TEXT NOT NULL DEFAULT ''");
@@ -36,6 +59,7 @@ final class Household extends SQLiteOpenHelper {
     @Override public void onUpgrade(SQLiteDatabase db,int from,int to) {
         if(from<2)createClips(db);
         if(from<3)addProfiles(db);
+        if(from<4)addMemory(db);
     }
     private EnrollmentClip recording;
     private void cancelRecording() {
@@ -58,7 +82,7 @@ final class Household extends SQLiteOpenHelper {
             }
         }
         labels.add(ids.isEmpty() ? "＋ ثبت مالک" : "＋ افزودن کاربر");
-        current = new AlertDialog.Builder(activity).setTitle("کاربران • مجوزها هنوز اجرا نمی‌شوند")
+        current = new AlertDialog.Builder(activity).setTitle("کاربران و دسترسی نشست صوتی")
             .setItems(labels.toArray(new String[0]), (d,i) -> {
                 if(i==ids.size()){edit(0,ids.isEmpty());return;}
                 long person=ids.get(i);
@@ -232,22 +256,25 @@ final class Household extends SQLiteOpenHelper {
         EditText memo=new EditText(activity);
         memo.setHint("ترجیحات شخصی گفتگو • بدون اطلاعات حساس");
         memo.setFilters(new InputFilter[]{new InputFilter.LengthFilter(700)});
+        CheckBox share=new CheckBox(activity),learn=new CheckBox(activity);
+        share.setText("ارسال ترجیحات به Gemini در لایو شخصی");learn.setText("ذخیره خودکار ترجیحات این کاربر");
         if(id!=0){
-            try(Cursor c=getReadableDatabase().rawQuery("SELECT notes,untilMs FROM people WHERE id=?",args)){
+            try(Cursor c=getReadableDatabase().rawQuery("SELECT notes,untilMs,sharing,learning FROM people WHERE id=?",args)){
                 if(!c.moveToFirst())return;
                 if(!c.getString(0).isEmpty())memo.setText(PrivateSettings.open("profile."+id,c.getString(0)));
+                share.setChecked(c.getInt(2)==1);learn.setChecked(c.getInt(3)==1);
                 TextView expiry=new TextView(activity);
                 expiry.setText(c.getLong(1)==0?"بدون انقضا":"پایان اعتبار: "+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(c.getLong(1))));
                 if(!owner)panel.addView(expiry);
             }catch(Exception e){Toast.makeText(activity,"خطای خواندن حافظه",Toast.LENGTH_LONG).show();show();return;}
-            panel.addView(memo);
+            panel.addView(memo);panel.addView(share);panel.addView(learn);
             Button personal=new Button(activity);
-            personal.setText("لایو شخصی • ارسال ترجیحات ذخیره‌شده به Gemini");
+            personal.setText("فعال‌سازی نشست ۳۰ دقیقه‌ای با تنظیمات ذخیره‌شده • تطبیق صدا آزمایشی است و امکان جعل دارد");
             personal.setOnClickListener(v->{
-                try(Cursor c=getReadableDatabase().rawQuery("SELECT notes,role FROM people WHERE id=?",args)){
+                try(Cursor c=getReadableDatabase().rawQuery("SELECT notes,role,sharing,learning FROM people WHERE id=?",args)){
                     if(!c.moveToFirst()||c.getInt(1)==3){Toast.makeText(activity,"مهمان حافظه شخصی ندارد",Toast.LENGTH_SHORT).show();return;}
                     String notes=c.getString(0).isEmpty()?"":PrivateSettings.open("profile."+id,c.getString(0));
-                    current.dismiss(); activity.personalLive(id,notes);
+                    current.dismiss(); activity.activate(id,notes,c.getInt(2)==1,c.getInt(3)==1);
                 }catch(Exception e){Toast.makeText(activity,"خطای حافظه",Toast.LENGTH_SHORT).show();}
             });panel.addView(personal);
         }
@@ -265,6 +292,8 @@ final class Household extends SQLiteOpenHelper {
             if (text.isEmpty()) {name.setError("نام وارد کنید");return;}
             ContentValues values=new ContentValues();
             values.put("name",text); values.put("role",owner ? 0 : role.getSelectedItemPosition()+1);
+            boolean allowed=owner||role.getSelectedItemPosition()!=2;
+            values.put("sharing",allowed&&share.isChecked());values.put("learning",allowed&&learn.isChecked());
             int period=owner?0:duration.getSelectedItemPosition();
             if(period>0)values.put("untilMs",period==4?0L:period==5?1L:System.currentTimeMillis()+new long[]{0,900000,3600000,86400000}[period]);
             if(id!=0)try{

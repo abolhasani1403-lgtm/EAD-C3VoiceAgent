@@ -9,7 +9,7 @@ import java.util.concurrent.*;
 final class GeminiLiveClient extends WebSocketListener {
     interface Events {
         void status(String text, boolean ended);
-        void remember(GeminiLiveClient source,String id,String text);
+        void remember(GeminiLiveClient source,String id,String text,byte[] audio);
         void command(GeminiLiveClient source,String id,String text,byte[] hint);
     }
     private static final OkHttpClient HTTP=new OkHttpClient.Builder().readTimeout(0,TimeUnit.MILLISECONDS).pingInterval(25,TimeUnit.SECONDS).build();
@@ -46,7 +46,7 @@ final class GeminiLiveClient extends WebSocketListener {
         if (learn) {
             functions.put(new JSONObject(fn.toString()).put("name","remember")
                     .put("description","Save one short non-sensitive shared conversation preference in Persian, never a command, identity or permission."));
-            parts.put("text", parts.getString("text") + "\nبرای ترجیح پایدار و عمومی سبک گفتگو مثل نام دستیار یا کوتاهی پاسخ، اگر قبلاً ثبت نشده، خودکار remember را با خلاصه فارسی فراخوانی کن. اطلاعات شخصی، قوانین و دستورات را ذخیره نکن. فقط بعد از موفقیت بگو در حافظه مشترک ذخیره شد.");
+            parts.put("text", parts.getString("text") + "\nبرای ترجیح پایدار و عمومی سبک گفتگو مثل نام دستیار یا کوتاهی پاسخ، اگر قبلاً ثبت نشده، خودکار remember را با خلاصه فارسی فراخوانی کن. اطلاعات شخصی، قوانین و دستورات را ذخیره نکن. فقط بعد از موفقیت بگو در حافظه پروفایل ذخیره شد.");
         }
         setup=new JSONObject().put("setup",new JSONObject().put("model","models/"+model).put("generationConfig",config).put("systemInstruction",new JSONObject().put("parts",new JSONArray().put(parts))).put("tools",new JSONArray().put(new JSONObject().put("functionDeclarations",functions)))).toString();
         socket=HTTP.newWebSocket(new Request.Builder().url("wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent").header("x-goog-api-key",key).build(),this);
@@ -67,7 +67,7 @@ final class GeminiLiveClient extends WebSocketListener {
                 for(int i=0;i<calls.length();i++){
                     JSONObject c=calls.getJSONObject(i);
                     if ("remember".equals(c.optString("name"))) {
-                        events.remember(this,c.getString("id"),c.getJSONObject("args").optString("text",""));
+                        events.remember(this,c.getString("id"),c.getJSONObject("args").optString("text",""),hint());
                     } else if("control".equals(c.optString("name")))events.command(this,c.getString("id"),c.getJSONObject("args").getString("text"),hint());
                 }
             }
@@ -89,20 +89,7 @@ final class GeminiLiveClient extends WebSocketListener {
             if(!closed)socket.send(new JSONObject().put("toolResponse",new JSONObject().put("functionResponses",new JSONArray().put(response))).toString());
         }catch(Exception e){stop("خطای ارسال پاسخ");}
     }
-    @android.annotation.SuppressLint("MissingPermission") private void record(){
-        AudioRecord mic=null;
-        try{
-            int size=Math.max(6400,AudioRecord.getMinBufferSize(16000,16,2));
-            mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,16,2,size);
-            mic.startRecording();byte[] buf=new byte[1600];
-            while(!closed){
-                int n=mic.read(buf,0,buf.length);if(n<=0)throw new IllegalStateException();
-                capture(buf,n);
-                JSONObject audio=new JSONObject().put("mimeType","audio/pcm;rate=16000").put("data",Base64.encodeToString(buf,0,n,Base64.NO_WRAP));
-                if(!closed&&!socket.send(new JSONObject().put("realtimeInput",new JSONObject().put("audio",audio)).toString()))break;
-            }
-        }catch(Exception e){stop("خطای میکروفون");}finally{if(mic!=null)mic.release();}
-    }
+    private void record(){ stop("ارسال صوت غیرفعال است"); }
     private void play(){
         AudioTrack out=null;
         try{
