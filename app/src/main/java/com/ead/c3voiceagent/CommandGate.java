@@ -9,7 +9,7 @@ final class CommandGate {
     private static final String COLORS="قرمز|سرخ|آبی|سبز|نارنجی|زرد|بنفش|صورتی|فیروزه|سفید|آفتابی|گرم";
     private static boolean has(String t,String words){return (" "+t+" ").matches(".* (?:"+words+") .*");}
     static boolean request(String t){
-        if(t.length()>100||t.matches(".*(نکن|نزن|نباش|نمی|نشه|نذار|ندار|نگیر|نباید|اگر|مثلا|چرا|چطور|آیا|وضعیت|میشه|است|بود|بگو|؟|\\?).*"))return false;
+        if(t.length()>100||t.matches(".*(نکن|نزن|نباش|نمی|نشه|نذار|ندار|نگیر|نباید|اگر|مثلا|چطور|آیا|وضعیت|میشه|است|بود|بگو|؟|\\?).*"))return false;
         String vocabulary=LAMP+"|"+AC+"|"+COLORS+"|رو|را|لطفا|و|کن|بکن|کنید|بذار|بگذار|بزن|بشه|بده|بیار|روشن|خاموش|شدت|رنگ|کم|زیاد|پایین|بالا|بیشتر|کمتر|افزایش|کاهش|روی|به|درصد|[۰-۹0-9]+|بیست|پنج|پنجاه|هفتاد|صد";
         for(String word:t.split(" +"))if(!word.matches(vocabulary))return false;
         if(!has(t,LAMP+"|"+AC))return false;

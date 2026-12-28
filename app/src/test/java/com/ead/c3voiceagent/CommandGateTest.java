@@ -3,9 +3,19 @@ import org.junit.Test;
 import org.json.*;
 import static org.junit.Assert.*;
 public class CommandGateTest {
-    @Test public void localCommands(){
+    @Test public void localCommands() throws Exception{
         for(String t:new String[]{"چراغ رو روشن کن","کولر را خاموش کن","چراغ رو قرمز کن","نور را کم کن"})
-            assertTrue(t,CommandGate.valid(t,LocalCommandParser.tryParse(t).optJSONArray("actions")));
+            {
+                JSONObject result=LocalCommandParser.tryParse(t);
+                assertNotNull(t,result);
+                assertTrue(t,CommandGate.valid(t,result.getJSONArray("actions")));
+            }
+    }
+    @Test public void whyIsNotLamp(){
+        for(String t:new String[]{"چرا چراغ روشن", "کولر چرا خاموش"}){
+            assertNull(t,LocalCommandParser.tryParse(t));
+            assertFalse(t,CommandGate.request(t));
+        }
     }
     @Test public void rejectInjectedActions(){
         JSONArray a=LocalCommandParser.tryParse("چراغ رو روشن کن").optJSONArray("actions");

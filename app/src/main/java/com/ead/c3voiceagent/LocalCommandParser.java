@@ -19,7 +19,7 @@ public class LocalCommandParser {
                 .replaceAll("\\s+", " ");
 
         // Skip parser for compound sentences or questions so Gemini handles them naturally
-        if (t.contains("؟") || t.contains("?") || t.contains(" و ") || t.contains("اگر") || t.contains("چرا") || t.contains("چقدر")) {
+        if (t.contains("؟") || t.contains("?") || t.contains(" و ") || t.contains("اگر") || (" " + t + " ").contains(" چرا ") || t.contains("چقدر")) {
             return null;
         }
 
