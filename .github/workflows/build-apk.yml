@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, v7 ]
   workflow_dispatch:
 
 jobs:
@@ -24,17 +24,9 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Fetch verified offline speaker engine
-        run: |
-          mkdir -p app/libs app/src/main/assets
-          base=https://github.com/k2-fsa/sherpa-onnx/releases/download
-          curl -fsSL --retry 3 "$base/v1.12.14/sherpa-onnx-1.12.14.aar" -o app/libs/speaker.aar
-          echo '5a629a899888cb2760e245d9d5340858b15591aee7fa13644cf57199ff2829b9  app/libs/speaker.aar' | sha256sum -c -
-          curl -fsSL --retry 3 "$base/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx" -o app/src/main/assets/speaker.onnx
-          echo 'ce2c5db3fb2c438f1d58de35577c951bc27ea0d41ef74968de4a480a1a59e39b  app/src/main/assets/speaker.onnx' | sha256sum -c -
-
       - name: Bundle offline Persian speech model
         run: |
+          mkdir -p app/src/main/assets
           file=app/src/main/assets/fa042.zip
           curl -fsSL --retry 4 https://alphacephei.com/vosk/models/vosk-model-small-fa-0.42.zip -o "$file"
           echo "cc2b18af256ffab2c44055f6a02ecb3d  $file" | md5sum -c -
@@ -46,5 +38,5 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: EAD-C3VoiceAgent-V6.0-APK
+          name: EAD-C3VoiceAgent-V7.0-APK
           path: app/build/outputs/apk/debug/app-debug.apk

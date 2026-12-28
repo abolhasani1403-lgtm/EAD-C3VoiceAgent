@@ -7,15 +7,15 @@ android {
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.ead.c3voiceagent"
+        applicationId "com.ead.c3voiceagent.v7"
         minSdk 24
         targetSdk 34
-        versionCode 60
-        versionName "6.0"
+        versionCode 70
+        versionName "7.0"
     }
 
     packaging { jniLibs { pickFirsts += ['**/libc++_shared.so'] } }
-    androidResources { noCompress += ['zip', 'onnx'] }
+    androidResources { noCompress += ['zip'] }
     buildTypes {
         release {
             minifyEnabled false
@@ -34,7 +34,7 @@ dependencies {
     testImplementation 'org.json:json:20240303'
     implementation 'net.java.dev.jna:jna:5.13.0@aar'
     implementation 'com.alphacephei:vosk-android:0.3.47@aar'
-    implementation files('libs/speaker.aar')
+
     implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
     implementation 'androidx.appcompat:appcompat:1.7.0'
     implementation 'com.google.android.material:material:1.12.0'

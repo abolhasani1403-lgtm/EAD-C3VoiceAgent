@@ -30,7 +30,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="دستیار صوتی خانه V6.0"
+                    android:text="دستیار صوتی خانه V7.0"
                     android:textColor="@color/text_primary"
                     android:textSize="20sp"
                     android:textStyle="bold" />
@@ -213,7 +213,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="130dp"
-                android:text="گفتار روی گوشی پردازش می‌شود • فرمان تجهیزات فقط با نشست و صدای مجاز"
+                android:text="گفتار روی گوشی پردازش می‌شود • میکروفون فعال باشد، همه می‌توانند فرمان بدهند"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:lineSpacingExtra="4dp" />

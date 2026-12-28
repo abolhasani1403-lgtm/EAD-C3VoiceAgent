@@ -9,13 +9,10 @@ import org.json.JSONObject;
 import org.vosk.Model;
 import org.vosk.Recognizer;
 
-/** Called on a single worker. One microphone and one PCM source for both engines. */
+/** Offline speech recognition only. */
 final class PersianVoice {
     interface Turn { boolean active(); void ready(); }
-    static final class Result {
-        final String text, label;
-        Result(String t,String l){text=t;label=l;}
-    }
+
     private Model model;
     private static synchronized File install(Context ctx) throws IOException {
         File root=ctx.getNoBackupFilesDir();
@@ -42,13 +39,13 @@ final class PersianVoice {
         return dest;
     }
     @android.annotation.SuppressLint("MissingPermission")
-    Result listen(Context ctx, Turn turn, boolean identify) throws Exception {
+    String listen(Context ctx, Turn turn) throws Exception {
         if(model==null)model=new Model(install(ctx).getAbsolutePath());
         if(!turn.active())return null;
         final int rate=16000, channel=AudioFormat.CHANNEL_IN_MONO, format=AudioFormat.ENCODING_PCM_16BIT;
         int min=AudioRecord.getMinBufferSize(rate,channel,format);
         if(min<0)throw new IOException();
-        byte[] pcm=new byte[rate*2*14],block=new byte[3200];
+        byte[] block=new byte[3200];
         int count=0;
         try(Recognizer recognizer=new Recognizer(model,rate)){
             AudioRecord mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,rate,channel,format,Math.max(16000,min*2));
@@ -56,10 +53,10 @@ final class PersianVoice {
             try{
                 if(!turn.active())return null;
                 mic.startRecording();turn.ready();
-                while(turn.active()&&count+block.length<=pcm.length){
+                while(turn.active()&&count+block.length<=rate*2*14){
                     int n=mic.read(block,0,block.length);
                     if(n<=0)throw new IOException();
-                    System.arraycopy(block,0,pcm,count,n);count+=n;
+                    count+=n;
                     if(recognizer.acceptWaveForm(block,n)){
                         text=new JSONObject(recognizer.getResult()).optString("text").trim();
                         if(!text.isEmpty())break;
@@ -70,19 +67,8 @@ final class PersianVoice {
             }finally{mic.release();}
             if(!turn.active())return null;
             // Never act on a truncated sentence at the recording limit.
-            if(text.isEmpty())return new Result("","مهمان");
-            int begin=0,end=count;
-            while(begin+6400<count && silent(pcm,begin))begin+=3200;
-            begin=Math.max(0,begin-3200);
-            while(end-begin>41600 && silent(pcm,end-3200))end-=3200;
-            String label=identify?SpeakerTest.displayName(ctx,Arrays.copyOfRange(pcm,begin,end)):"مهمان";
-            return new Result(text,label);
-        }finally{Arrays.fill(pcm,(byte)0);Arrays.fill(block,(byte)0);}
-    }
-    private static boolean silent(byte[] pcm,int start){
-        long energy=0;
-        for(int i=start;i<start+3200;i+=2){int x=(pcm[i]&255)|(pcm[i+1]<<8);energy+=(long)x*x;}
-        return energy<1600L*100*100;
+            return text;
+        }finally{Arrays.fill(block,(byte)0);}
     }
     void close(){if(model!=null){model.close();model=null;}}
 }
