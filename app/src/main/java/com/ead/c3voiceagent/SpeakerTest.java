@@ -44,7 +44,7 @@ final class SpeakerTest {
     static String displayName(Context context,byte[] audio) {
         try {
             if(audio.length<38400 || audio.length%2!=0 || !context.getDatabasePath("household.db").exists())return "مهمان";
-            for(int i=0;i<audio.length;i+=2){byte b=audio[i];audio[i]=audio[i+1];audio[i+1]=b;}
+            // AudioRecord and enrolled samples are both PCM16 little endian.
             String sealed=PrivateSettings.seal("pcm16.v1.0.0",Base64.encodeToString(audio,Base64.NO_WRAP));
             return compare(context,new EnrollmentClip(),sealed,true);
         } catch(Exception | LinkageError ignored){return "مهمان";}

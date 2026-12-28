@@ -257,7 +257,7 @@ final class Household extends SQLiteOpenHelper {
         memo.setHint("ترجیحات شخصی گفتگو • بدون اطلاعات حساس");
         memo.setFilters(new InputFilter[]{new InputFilter.LengthFilter(700)});
         CheckBox share=new CheckBox(activity),learn=new CheckBox(activity);
-        share.setText("ارسال ترجیحات به Gemini در لایو شخصی");learn.setText("ذخیره خودکار ترجیحات این کاربر");
+        share.setText("ارسال ترجیحات به Gemini فقط پس از تطبیق صدا");learn.setText("ذخیره خودکار ترجیحات این کاربر");
         if(id!=0){
             try(Cursor c=getReadableDatabase().rawQuery("SELECT notes,untilMs,sharing,learning FROM people WHERE id=?",args)){
                 if(!c.moveToFirst())return;

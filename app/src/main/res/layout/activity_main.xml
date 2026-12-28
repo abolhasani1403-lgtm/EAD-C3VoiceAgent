@@ -30,7 +30,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="دستیار صوتی خانه V5.1"
+                    android:text="دستیار صوتی خانه V6.0"
                     android:textColor="@color/text_primary"
                     android:textSize="20sp"
                     android:textStyle="bold" />
@@ -169,7 +169,7 @@
                 android:layout_height="108dp"
                 android:layout_marginStart="12dp"
                 android:background="@drawable/mic_btn_idle"
-                android:text="گفتگوی زنده"
+                android:text="گفت‌وگوی پیوسته"
                 android:textColor="#FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -213,7 +213,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="130dp"
-                android:text="فقط ورودی صوتی • اجرای درخواست تجهیزات با تأیید در تنظیمات"
+                android:text="گفتار روی گوشی پردازش می‌شود • فرمان تجهیزات فقط با نشست و صدای مجاز"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:lineSpacingExtra="4dp" />
