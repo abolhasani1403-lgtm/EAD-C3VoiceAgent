@@ -14,7 +14,7 @@ import java.util.Arrays;
 final class SpeakerTest {
     private static float[] vector(SpeakerEmbeddingExtractor model, long id, int slot, String sealed) throws Exception {
         byte[] bytes = Base64.decode(PrivateSettings.open("pcm16.v1."+id+"."+slot,sealed), Base64.NO_WRAP);
-        float[] samples = new float[EnrollmentClip.RATE*4];
+        float[] samples = new float[id==0 ? bytes.length/2 : EnrollmentClip.RATE*4];
         OnlineStream stream = model.createStream();
         try {
             if (bytes.length != samples.length*2) throw new IllegalArgumentException();
@@ -37,6 +37,20 @@ final class SpeakerTest {
     static String run(Context context, EnrollmentClip job) throws Exception {
         String probe=job.record(0,0);
         if (probe==null) return "نمونه مناسب نبود؛ دوباره تلاش کنید";
+        return compare(context,job,probe,false);
+    }
+    // Optional recognizer callback: mono big-endian PCM16, rate unspecified.
+    // Assume 16 kHz for a display hint only. Never use this for access.
+    static String displayName(Context context,byte[] audio) {
+        try {
+            if(audio.length<38400 || audio.length%2!=0 || !context.getDatabasePath("household.db").exists())return "مهمان";
+            for(int i=0;i<audio.length;i+=2){byte b=audio[i];audio[i]=audio[i+1];audio[i+1]=b;}
+            String sealed=PrivateSettings.seal("pcm16.v1.0.0",Base64.encodeToString(audio,Base64.NO_WRAP));
+            return compare(context,new EnrollmentClip(),sealed,true);
+        } catch(Exception | LinkageError ignored){return "مهمان";}
+        finally {Arrays.fill(audio,(byte)0);}
+    }
+    private static String compare(Context context,EnrollmentClip job,String probe,boolean display) throws Exception {
         SpeakerEmbeddingExtractor model=new SpeakerEmbeddingExtractor(context.getAssets(),
                 new SpeakerEmbeddingExtractorConfig("speaker.onnx",2,false,"cpu"));
         try {
@@ -58,6 +72,7 @@ final class SpeakerTest {
                     }
                 }
             }
+            if(display) return name!=null && best>=0.55 && best-second>=0.10 ? name+" (احتمالی)" : "مهمان";
             if(name==null) return "ابتدا سه نمونه برای یک کاربر ذخیره کنید";
             String label=best>=0.55 && best-second>=0.10 ? "مشابه با: "+name : "ناشناس یا نامطمئن";
             return label+String.format(java.util.Locale.ROOT,"\nشباهت کسینوسی: %.3f",best)+"\nنتیجه آزمایشی است و مجوز دسترسی نیست.";

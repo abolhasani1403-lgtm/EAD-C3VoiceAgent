@@ -11,6 +11,8 @@ import java.util.Arrays;
 // Four seconds of mono PCM16, little endian. Quality checks are not identity checks.
 final class EnrollmentClip {
     static final int RATE = 16000;
+    interface Progress { void update(int samples); }
+    Progress progress;
     volatile boolean cancelled;
 
     @android.annotation.SuppressLint("MissingPermission")
@@ -26,11 +28,14 @@ final class EnrollmentClip {
                 if (cancelled || mic.getState() != AudioRecord.STATE_INITIALIZED) throw new IllegalStateException();
                 mic.startRecording();
                 if (mic.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException();
+                if(progress!=null) progress.update(0);
                 int pos = 0;
                 while (pos < pcm.length && !cancelled) {
                     int n = mic.read(pcm, pos, Math.min(640, pcm.length - pos));
                     if (n <= 0) throw new IllegalStateException();
+                    int before = pos;
                     pos += n;
+                    if(progress!=null && (before/1600 != pos/1600)) progress.update(pos);
                 }
             } finally { mic.release(); }
             if (cancelled) return null;

@@ -46,15 +46,22 @@ final class Household extends SQLiteOpenHelper {
     void show() {
         ArrayList<Long> ids = new ArrayList<>();
         ArrayList<String> labels = new ArrayList<>();
-        try (Cursor rows = getReadableDatabase().rawQuery("SELECT id,name,role FROM people ORDER BY role,id",null)) {
+        try (Cursor rows = getReadableDatabase().rawQuery("SELECT id,name,role,(SELECT COUNT(*) FROM clips WHERE person=people.id) FROM people ORDER BY role,id",null)) {
             while (rows.moveToNext()) {
                 ids.add(rows.getLong(0));
-                labels.add(rows.getString(1) + " — " + ROLES[rows.getInt(2)]);
+                labels.add(rows.getString(1) + " — " + ROLES[rows.getInt(2)] + " • صدا: " + rows.getInt(3) + "/۳");
             }
         }
         labels.add(ids.isEmpty() ? "＋ ثبت مالک" : "＋ افزودن کاربر");
         current = new AlertDialog.Builder(activity).setTitle("کاربران • مجوزها هنوز اجرا نمی‌شوند")
-            .setItems(labels.toArray(new String[0]), (d,i) -> edit(i==ids.size()?0:ids.get(i),ids.isEmpty()))
+            .setItems(labels.toArray(new String[0]), (d,i) -> {
+                if(i==ids.size()){edit(0,ids.isEmpty());return;}
+                long person=ids.get(i);
+                current=new AlertDialog.Builder(activity).setTitle(labels.get(i))
+                    .setItems(new String[]{"ثبت و مدیریت صدا","مشخصات و مجوزها"},(a,b)->{
+                        if(b==0) clips(person); else edit(person,false);
+                    }).setNegativeButton("بازگشت",(a,b)->show()).show();
+            })
             .setNeutralButton("آزمون صدا",(d,i)->testVoice())
             .setNegativeButton("بستن",null).show();
     }
@@ -83,6 +90,10 @@ final class Household extends SQLiteOpenHelper {
                 },"speaker-test").start();
             }).show();
     }
+    private String personName(long id) {
+        return android.database.DatabaseUtils.stringForQuery(getReadableDatabase(),
+            "SELECT name FROM people WHERE id=?",new String[]{Long.toString(id)});
+    }
     private void clips(long id) {
         String[] args = {Long.toString(id)};
         int count = (int)android.database.DatabaseUtils.longForQuery(getReadableDatabase(),
@@ -91,10 +102,10 @@ final class Household extends SQLiteOpenHelper {
                 "لطفاً چراغ اتاق را روشن کن و رنگ آن را تغییر بده.",
                 "وقتی به خانه رسیدم هوا کمی گرم بود و پنجره را باز کردم."};
         String message = "نمونه‌ها: " + count + " از ۳\nصدای خام به‌صورت رمزگذاری‌شده روی گوشی می‌ماند. فقط با رضایت گوینده ضبط کنید. این مرحله تشخیص هویت نیست.";
-        AlertDialog.Builder dialog = new AlertDialog.Builder(activity).setTitle("نمونه‌های صدا")
-                .setNegativeButton("بازگشت", (d,i)->edit(id,false));
+        AlertDialog.Builder dialog = new AlertDialog.Builder(activity).setTitle("نمونه‌های صدا • "+personName(id))
+                .setNegativeButton("بازگشت", (d,i)->show());
         if (count < 3) {
-            message += "\n\nپس از لمس ضبط، طی چهار ثانیه بخوانید:\n" + prompts[count];
+            message += "\n\nپس از شمارش معکوس، طی چهار ثانیه بخوانید:\n" + prompts[count];
             dialog.setPositiveButton("ضبط با رضایت", (d,i)->capture(id,count+1,prompts[count]));
         }
         if (count > 0) dialog.setNeutralButton("حذف نمونه‌ها", (d,i)-> {
@@ -114,12 +125,31 @@ final class Household extends SQLiteOpenHelper {
         }
         EnrollmentClip job = new EnrollmentClip();
         recording = job;
-        current = new AlertDialog.Builder(activity).setTitle("در حال ضبط • ۴ ثانیه")
-                .setMessage(prompt).setCancelable(false)
+        String title=personName(id)+" • نمونه "+slot+" از ۳";
+        ProgressBar bar=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(4*EnrollmentClip.RATE);
+        current = new AlertDialog.Builder(activity).setTitle(title).setView(bar)
+                .setMessage("آماده باشید…\n"+prompt).setCancelable(false)
                 .setNegativeButton("لغو",(d,i)-> {cancelRecording(); clips(id);}).show();
+        job.progress=n->activity.runOnUiThread(()->{
+            if(recording!=job || job.cancelled)return;
+            bar.setProgress(n);
+            String status=n==0?"شروع ضبط • اکنون صحبت کنید":n==bar.getMax()?"پایان ضبط • بررسی کیفیت…":
+                String.format(java.util.Locale.getDefault(),"در حال ضبط • %.1f ثانیه مانده",(bar.getMax()-n)/16000.0);
+            current.setMessage(status+"\n\n"+prompt);
+        });
         new Thread(() -> {
             String result;
-            try { result = job.record(id,slot); } catch (Exception error) { result = null; }
+            try {
+                for(int i=3;i>0;i--){
+                    if(job.cancelled)return;
+                    final int left=i;
+                    activity.runOnUiThread(()->{
+                        if(recording==job)current.setMessage("آماده باشید • "+left+"\n\n"+prompt);
+                    });
+                    Thread.sleep(1000);
+                }
+                result = job.record(id,slot); } catch (Exception error) { result = null; }
             final String sealed = result;
             activity.runOnUiThread(() -> {
                 if (recording != job || job.cancelled || activity.isFinishing() || activity.isDestroyed()) return;
@@ -130,12 +160,14 @@ final class Household extends SQLiteOpenHelper {
                     ContentValues row = new ContentValues();
                     row.put("person",id); row.put("slot",slot); row.put("sealed",sealed);
                     try {
-                        getWritableDatabase().insertOrThrow("clips",null,row);
-                        saved = true;
+                        saved = getWritableDatabase().insertWithOnConflict("clips",null,row,SQLiteDatabase.CONFLICT_REPLACE) != -1;
                     } catch (android.database.sqlite.SQLiteException ignored) { }
                 }
-                Toast.makeText(activity, saved ? "نمونه ذخیره شد" : "نمونه ذخیره نشد؛ سطح صدا و دسترسی میکروفون را بررسی کنید", Toast.LENGTH_LONG).show();
-                clips(id);
+                AlertDialog.Builder end=new AlertDialog.Builder(activity).setTitle(title)
+                    .setMessage(saved?"ضبط پایان یافت. نمونه ذخیره شد.":"نمونه ذخیره نشد؛ صدا و دسترسی میکروفون را بررسی کنید.")
+                    .setPositiveButton(saved && slot<3?"نمونه بعدی":"بازگشت",(d,i)->clips(id));
+                end.setNeutralButton("ضبط مجدد",(d,i)->capture(id,slot,prompt));
+                current=end.show();
             });
         },"voice-enrollment").start();
     }

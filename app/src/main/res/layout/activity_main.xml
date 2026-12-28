@@ -30,7 +30,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="دستیار صوتی خانه V2.4"
+                    android:text="دستیار صوتی خانه V3.3"
                     android:textColor="@color/text_primary"
                     android:textSize="20sp"
                     android:textStyle="bold" />
@@ -175,139 +175,7 @@
                 android:textStyle="bold" />
             </LinearLayout>
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:orientation="horizontal"
-                android:gravity="center_vertical">
-
-                <EditText
-                    android:id="@+id/etTextCommand"
-                    android:layout_width="0dp"
-                    android:layout_height="44dp"
-                    android:layout_weight="1"
-                    android:background="@android:drawable/edit_text"
-                    android:backgroundTint="#334155"
-                    android:hint="یا دستور محاوره‌ای بنویسید..."
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#94A3B8"
-                    android:paddingHorizontal="12dp"
-                    android:textSize="14sp"
-                    android:inputType="text"
-                    android:imeOptions="actionSend" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSendText"
-                    android:layout_width="wrap_content"
-                    android:layout_height="44dp"
-                    android:layout_marginStart="8dp"
-                    android:text="ارسال" />
-            </LinearLayout>
         </LinearLayout>
-
-        <!-- Manual Quick Test Controls -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@drawable/card_bg"
-            android:orientation="vertical"
-            android:padding="12dp"
-            android:layout_marginBottom="14dp">
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="تست سریع مستقیم روی ESP32-C3"
-                android:textColor="@color/text_secondary"
-                android:textSize="12sp"
-                android:layout_marginBottom="8dp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/btnLightOn"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:layout_marginEnd="4dp"
-                    android:text="چراغ روشن"
-                    android:textSize="11sp"
-                    android:padding="0dp" />
-
-                <Button
-                    android:id="@+id/btnLightOff"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:layout_marginHorizontal="4dp"
-                    android:text="چراغ خاموش"
-                    android:textSize="11sp"
-                    android:padding="0dp" />
-
-                <Button
-                    android:id="@+id/btnAcToggle"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:layout_marginStart="4dp"
-                    android:text="کولر ON/OFF"
-                    android:textSize="11sp"
-                    android:padding="0dp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginTop="6dp">
-
-                <Button
-                    android:id="@+id/btnDimDown"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:layout_marginEnd="4dp"
-                    android:text="نور -25%"
-                    android:textSize="11sp"
-                    android:padding="0dp" />
-
-                <Button
-                    android:id="@+id/btnDimUp"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:layout_marginHorizontal="4dp"
-                    android:text="نور +25%"
-                    android:textSize="11sp"
-                    android:padding="0dp" />
-
-                <Button
-                    android:id="@+id/btnColorRed"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:layout_marginHorizontal="2dp"
-                    android:text="قرمز"
-                    android:textSize="11sp"
-                    android:padding="0dp" />
-
-                <Button
-                    android:id="@+id/btnColorBlue"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:layout_marginStart="2dp"
-                    android:text="آبی"
-                    android:textSize="11sp"
-                    android:padding="0dp" />
-            </LinearLayout>
-        </LinearLayout>
-
-        <!-- Conversation Log -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -345,7 +213,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="130dp"
-                android:text="نسخه V2.4 (GapGPT + max_tokens=2048 + TTS) آماده است.\nدکمه «بگو» را بزنید و فارسی صحبت کنید (مثلاً: چراغ رو قرمز کن، نور رو کم کن، هوا گرمه کولر رو بزن)."
+                android:text="فقط ورودی صوتی • اجرای درخواست تجهیزات با تأیید در تنظیمات"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:lineSpacingExtra="4dp" />

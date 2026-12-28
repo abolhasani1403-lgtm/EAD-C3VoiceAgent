@@ -138,7 +138,7 @@
             android:id="@+id/cbFastLocal"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="اجرای فوری محلی برای فرمان‌های ساده (۰.۱ ثانیه)"
+            android:text="تشخیص محلی فرمان‌های صوتی ساده"
             android:textSize="13sp"
             android:layout_marginBottom="6dp" />
 
