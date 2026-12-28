@@ -39,5 +39,5 @@ jobs:
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: EAD-C3VoiceAgent-V3.3-Voice-Only-APK
+          name: EAD-C3VoiceAgent-V4.0-APK
           path: app/build/outputs/apk/debug/app-debug.apk

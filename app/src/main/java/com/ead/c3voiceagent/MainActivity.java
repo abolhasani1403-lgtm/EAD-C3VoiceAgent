@@ -228,14 +228,25 @@ public class MainActivity extends AppCompatActivity {
         if(live!=null)live.stop("پایان لایو");
         super.onStop();
     }
-    private void startLive(){
+    private void startLive(){startLive(0,"");}
+    void personalLive(long profile,String notes){
+        if(live!=null||isListening||ContextCompat.checkSelfPermission(this,Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+            Toast.makeText(this,"ابتدا میکروفون را فعال و مکالمه قبلی را پایان دهید",Toast.LENGTH_LONG).show();return;
+        }
+        startLive(profile,notes);
+    }
+    private long liveEpoch,liveProfile;
+    private void startLive(long profile,String notes){
         String key=readPrivate(SECRET);
         if(key.isEmpty()){appendLog("سیستم","کلید Gemini را در تنظیمات وارد کنید");return;}
         if(speechRecognizer!=null)speechRecognizer.cancel();
         ttsClient.stop();
+        long epoch=++liveEpoch;
+        liveProfile=profile;
         GeminiLiveClient session=new GeminiLiveClient(new GeminiLiveClient.Events(){
             public void status(String text,boolean ended){runOnUiThread(()->{
-                if(ended)live=null;
+                if(epoch!=liveEpoch)return;
+                if(ended){live=null;liveProfile=0;}
                 setListeningUi(false,text);
                 appendLog("Live",text);
             });}
@@ -244,11 +255,12 @@ public class MainActivity extends AppCompatActivity {
                     if (source == live) source.replyTool(id,"remember",rememberPreference(text));
                 });
             }
-            public void command(String id,String text){runOnUiThread(()->{
-                GeminiLiveClient active=live;if(active==null)return;
-                appendLog("مهمان • Live",text);
+            public void command(GeminiLiveClient active,String id,String text,byte[] hint){runOnUiThread(()->{
+                if(active!=live){java.util.Arrays.fill(hint,(byte)0);return;}
                 ioExecutor.execute(()->{
+                    String label=SpeakerTest.displayName(getApplicationContext(),hint);
                     if(live!=active)return;
+                    runOnUiThread(()->{if(live==active)appendLog(label+" • Live",text);});
                     try{
                         JSONObject result=aiAgent.send("",key,prefs.getString(KEY_MODEL,"gemini-3.5-flash-lite"),text,lastDeviceState);
                         runOnUiThread(()->{if(live==active)executeAgentResult(result,System.currentTimeMillis(),"Live",active,id);});
@@ -257,7 +269,7 @@ public class MainActivity extends AppCompatActivity {
             });}
         });
         live=session;setListeningUi(false,"اتصال به Live… لمس برای لغو");
-        try{session.start(key,prefs.getString(KEY_TTS_MODEL,"gemini-live-1"),prefs.getString(KEY_VOICE_NAME,""), "", false);}
+        try{session.start(key,prefs.getString(KEY_TTS_MODEL,"gemini-live-1"),prefs.getString(KEY_VOICE_NAME,""), notes, false);}
         catch(Exception e){session.stop("خطای تنظیمات Live");}
     }
     private void onMicButtonTapped(boolean wantLive) {
@@ -410,7 +422,12 @@ public class MainActivity extends AppCompatActivity {
                 appendLog("خطا", "آدرس IP برد ESP32-C3 در تنظیمات وارد نشده است.");
                 return;
             }
-            String denial="اجازهٔ این کار را ندارم. تأیید در تنظیمات لازم است.";
+            long profile=session==null?0:liveProfile;
+            if(profile!=0 && (household==null||!household.permits(profile,actions))){
+                String blocked="این فرمان خارج از مجوز یا زمان اعتبار پروفایل است.";
+                appendLog("دستیار",blocked);session.reply(id,blocked);return;
+            }
+            String denial="برای اجرای فرمان، تأیید یک‌باره در تنظیمات لازم است.";
             appendLog("دستیار",denial);
             if(session!=null)session.reply(id,denial); else speak(denial);
             // Only explicit review behind the device credential can dispatch this batch.
@@ -420,7 +437,7 @@ public class MainActivity extends AppCompatActivity {
                 reviewDialog=new AlertDialog.Builder(this).setTitle("تنظیمات • درخواست صوتی تأیید نشده")
                     .setMessage("هویت گوینده تأیید نشده است. فقط در صورت موافقت با همه عملیات، یک بار تأیید کنید.\n"+ip+"\n"+actions)
                     .setPositiveButton("تأیید یک‌باره",(d,w)->{
-                        if(android.os.SystemClock.elapsedRealtime()<expires && ip.equals(prefs.getString(KEY_ESP_IP,"")))
+                        if(android.os.SystemClock.elapsedRealtime()<expires && ip.equals(prefs.getString(KEY_ESP_IP,"")) && (profile==0 || (household!=null && household.permits(profile,actions))))
                             sendApproved(actions,ip,System.currentTimeMillis(),source,"فرمان تأییدشده اجرا شد");
                         else appendLog("سیستم","درخواست منقضی شد");
                     }).setNegativeButton("رد و ورود به تنظیمات",(d,w)->openSettings()).show();
@@ -515,6 +532,7 @@ public class MainActivity extends AppCompatActivity {
     private Runnable reviewRequest;
     private AlertDialog reviewDialog, settingsDialog;
     @Override protected void onPause() {
+        if(liveProfile!=0 && live!=null)live.stop("پایان لایو شخصی");
         if(reviewDialog!=null)reviewDialog.dismiss();
         if(settingsDialog!=null)settingsDialog.dismiss();
         clearHint();

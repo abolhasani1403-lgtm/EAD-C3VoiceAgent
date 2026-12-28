@@ -14,13 +14,18 @@ final class Household extends SQLiteOpenHelper {
     private AlertDialog current;
     private static final String[] ROLES = {"مالک", "عضو خانواده", "فرزند", "مهمان"};
     Household(MainActivity a) {
-        super(a.getApplicationContext(), "household.db", null, 2);
+        super(a.getApplicationContext(), "household.db", null, 3);
         activity = a;
     }
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE people (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE, role INTEGER NOT NULL CHECK(role BETWEEN 0 AND 3), lamp INTEGER NOT NULL, ac INTEGER NOT NULL)");
         db.execSQL("CREATE UNIQUE INDEX single_owner ON people(role) WHERE role=0");
         createClips(db);
+        addProfiles(db);
+    }
+    private void addProfiles(SQLiteDatabase db){
+        db.execSQL("ALTER TABLE people ADD COLUMN notes TEXT NOT NULL DEFAULT ''");
+        db.execSQL("ALTER TABLE people ADD COLUMN untilMs INTEGER NOT NULL DEFAULT 0");
     }
     private void createClips(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE clips (person INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE, slot INTEGER NOT NULL CHECK(slot BETWEEN 1 AND 3), sealed TEXT NOT NULL, PRIMARY KEY(person,slot))");
@@ -29,8 +34,8 @@ final class Household extends SQLiteOpenHelper {
         db.setForeignKeyConstraintsEnabled(true);
     }
     @Override public void onUpgrade(SQLiteDatabase db,int from,int to) {
-        if (from == 1 && to == 2) createClips(db);
-        else throw new IllegalStateException("Migration required");
+        if(from<2)createClips(db);
+        if(from<3)addProfiles(db);
     }
     private EnrollmentClip recording;
     private void cancelRecording() {
@@ -171,6 +176,18 @@ final class Household extends SQLiteOpenHelper {
             });
         },"voice-enrollment").start();
     }
+    boolean permits(long id,org.json.JSONArray actions){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT role,lamp,ac,untilMs FROM people WHERE id=?",new String[]{String.valueOf(id)})){
+            if(!c.moveToFirst()||c.getInt(0)==3)return false;
+            long end=c.getLong(3);
+            if(end!=0 && System.currentTimeMillis()>=end)return false;
+            for(int i=0;i<actions.length();i++){
+                String device=actions.optJSONObject(i).optString("device");
+                if(c.getInt("light".equals(device)?1:2)!=1)return false;
+            }
+            return true;
+        }catch(Exception e){return false;}
+    }
     private void edit(long id,boolean first) {
         String[] args = {String.valueOf(id)};
         int initial = first ? 0 : 3;
@@ -209,6 +226,31 @@ final class Household extends SQLiteOpenHelper {
             voice.setOnClickListener(v -> { current.dismiss(); clips(id); });
             panel.addView(voice);
         }
+        Spinner duration=new Spinner(activity);
+        duration.setAdapter(new ArrayAdapter<>(activity,android.R.layout.simple_spinner_dropdown_item,new String[]{"اعتبار تجهیزات: بدون تغییر","۱۵ دقیقه از زمان ذخیره","یک ساعت از زمان ذخیره","۲۴ ساعت از زمان ذخیره","بدون انقضا","قطع دسترسی"}));
+        if(!owner)panel.addView(duration);
+        EditText memo=new EditText(activity);
+        memo.setHint("ترجیحات شخصی گفتگو • بدون اطلاعات حساس");
+        memo.setFilters(new InputFilter[]{new InputFilter.LengthFilter(700)});
+        if(id!=0){
+            try(Cursor c=getReadableDatabase().rawQuery("SELECT notes,untilMs FROM people WHERE id=?",args)){
+                if(!c.moveToFirst())return;
+                if(!c.getString(0).isEmpty())memo.setText(PrivateSettings.open("profile."+id,c.getString(0)));
+                TextView expiry=new TextView(activity);
+                expiry.setText(c.getLong(1)==0?"بدون انقضا":"پایان اعتبار: "+java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(c.getLong(1))));
+                if(!owner)panel.addView(expiry);
+            }catch(Exception e){Toast.makeText(activity,"خطای خواندن حافظه",Toast.LENGTH_LONG).show();show();return;}
+            panel.addView(memo);
+            Button personal=new Button(activity);
+            personal.setText("لایو شخصی • ارسال ترجیحات ذخیره‌شده به Gemini");
+            personal.setOnClickListener(v->{
+                try(Cursor c=getReadableDatabase().rawQuery("SELECT notes,role FROM people WHERE id=?",args)){
+                    if(!c.moveToFirst()||c.getInt(1)==3){Toast.makeText(activity,"مهمان حافظه شخصی ندارد",Toast.LENGTH_SHORT).show();return;}
+                    String notes=c.getString(0).isEmpty()?"":PrivateSettings.open("profile."+id,c.getString(0));
+                    current.dismiss(); activity.personalLive(id,notes);
+                }catch(Exception e){Toast.makeText(activity,"خطای حافظه",Toast.LENGTH_SHORT).show();}
+            });panel.addView(personal);
+        }
         ScrollView scroll = new ScrollView(activity); scroll.addView(panel);
         AlertDialog.Builder builder = new AlertDialog.Builder(activity).setTitle(owner ? "مالک" : "مشخصات کاربر")
             .setView(scroll).setNegativeButton("بازگشت",(d,i)->show()).setPositiveButton("ذخیره",null);
@@ -223,6 +265,12 @@ final class Household extends SQLiteOpenHelper {
             if (text.isEmpty()) {name.setError("نام وارد کنید");return;}
             ContentValues values=new ContentValues();
             values.put("name",text); values.put("role",owner ? 0 : role.getSelectedItemPosition()+1);
+            int period=owner?0:duration.getSelectedItemPosition();
+            if(period>0)values.put("untilMs",period==4?0L:period==5?1L:System.currentTimeMillis()+new long[]{0,900000,3600000,86400000}[period]);
+            if(id!=0)try{
+                String note=memo.getText().toString().trim();
+                values.put("notes",note.isEmpty()||(!owner && role.getSelectedItemPosition()==2)?"":PrivateSettings.seal("profile."+id,note));
+            }catch(Exception e){memo.setError("خطای رمزگذاری");return;}
             values.put("lamp",lamp.isChecked()); values.put("ac",ac.isChecked());
             try {
                 if (id==0) getWritableDatabase().insertOrThrow("people",null,values);

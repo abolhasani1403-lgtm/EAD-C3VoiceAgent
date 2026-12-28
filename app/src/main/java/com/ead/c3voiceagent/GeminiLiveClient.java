@@ -10,7 +10,7 @@ final class GeminiLiveClient extends WebSocketListener {
     interface Events {
         void status(String text, boolean ended);
         void remember(GeminiLiveClient source,String id,String text);
-        void command(String id,String text);
+        void command(GeminiLiveClient source,String id,String text,byte[] hint);
     }
     private static final OkHttpClient HTTP=new OkHttpClient.Builder().readTimeout(0,TimeUnit.MILLISECONDS).pingInterval(25,TimeUnit.SECONDS).build();
     private final Events events;
@@ -18,6 +18,20 @@ final class GeminiLiveClient extends WebSocketListener {
     private volatile boolean closed;
     private final ArrayBlockingQueue<byte[]> queue=new ArrayBlockingQueue<>(128);
     private volatile int generation;
+    private final byte[] ring=new byte[128000];
+    private int pos,used;
+    private synchronized void capture(byte[] b,int n){
+        if(closed)return;
+        for(int i=0;i<n;i++){ring[pos]=b[i];pos=(pos+1)%ring.length;}
+        used=Math.min(ring.length,used+n);
+    }
+    private synchronized byte[] hint(){
+        byte[] result=new byte[used];
+        for(int i=0;i<used;i++)result[i]=ring[(pos-used+i+ring.length)%ring.length];
+        for(int i=1;i<used;i+=2){byte x=result[i];result[i]=result[i-1];result[i-1]=x;}
+        clearAudio();return result;
+    }
+    private synchronized void clearAudio(){used=pos=0;java.util.Arrays.fill(ring,(byte)0);}
     private String setup;
     GeminiLiveClient(Events e){events=e;}
     void start(String key,String model,String voice,String notes,boolean learn) throws Exception {
@@ -54,11 +68,12 @@ final class GeminiLiveClient extends WebSocketListener {
                     JSONObject c=calls.getJSONObject(i);
                     if ("remember".equals(c.optString("name"))) {
                         events.remember(this,c.getString("id"),c.getJSONObject("args").optString("text",""));
-                    } else if("control".equals(c.optString("name")))events.command(c.getString("id"),c.getJSONObject("args").getString("text"));
+                    } else if("control".equals(c.optString("name")))events.command(this,c.getString("id"),c.getJSONObject("args").getString("text"),hint());
                 }
             }
             JSONObject server=root.optJSONObject("serverContent");if(server==null)return;
             if(server.optBoolean("interrupted")){generation++;queue.clear();}
+            if(server.optBoolean("turnComplete"))clearAudio();
             if(!server.has("modelTurn"))return;
             JSONArray parts=server.getJSONObject("modelTurn").getJSONArray("parts");
             for(int i=0;i<parts.length();i++){
@@ -82,6 +97,7 @@ final class GeminiLiveClient extends WebSocketListener {
             mic.startRecording();byte[] buf=new byte[1600];
             while(!closed){
                 int n=mic.read(buf,0,buf.length);if(n<=0)throw new IllegalStateException();
+                capture(buf,n);
                 JSONObject audio=new JSONObject().put("mimeType","audio/pcm;rate=16000").put("data",Base64.encodeToString(buf,0,n,Base64.NO_WRAP));
                 if(!closed&&!socket.send(new JSONObject().put("realtimeInput",new JSONObject().put("audio",audio)).toString()))break;
             }
@@ -99,7 +115,7 @@ final class GeminiLiveClient extends WebSocketListener {
             }
         }catch(Exception e){stop("خطای پخش صدا");}finally{if(out!=null)out.release();}
     }
-    synchronized void stop(String reason){if(closed)return;closed=true;if(socket!=null)socket.cancel();events.status(reason,true);}
+    synchronized void stop(String reason){if(closed)return;closed=true;clearAudio();if(socket!=null)socket.cancel();events.status(reason,true);}
     @Override public void onFailure(WebSocket w,Throwable t,Response r){stop("اتصال Live ناموفق "+(r==null?"":r.code()));}
     @Override public void onClosing(WebSocket w,int code,String reason){stop("پایان Live: "+code+" "+reason);}
 }
