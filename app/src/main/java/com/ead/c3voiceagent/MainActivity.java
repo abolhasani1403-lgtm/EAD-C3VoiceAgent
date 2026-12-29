@@ -28,6 +28,8 @@ public class MainActivity extends AppCompatActivity {
     private SharedPreferences prefs;
     private GeminiRestAgent conversation;
     private AlertDialog settings;
+    private ReplyVoice cloud;
+    private final ExecutorService playback=Executors.newSingleThreadExecutor();
     private TextToSpeech tts;
     private boolean canSpeak,continuous,busy,foreground;
     private volatile int turn;
@@ -42,7 +44,7 @@ public class MainActivity extends AppCompatActivity {
     });
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+
         setContentView(R.layout.activity_main);
         prefs=getSharedPreferences("c3_voice_prefs_v23",MODE_PRIVATE);
 
@@ -69,7 +71,7 @@ public class MainActivity extends AppCompatActivity {
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener(){
             public void onStart(String id){}
             public void onDone(String id){main.post(()->{if(id.equals("u"+turn))finishTurn(turn);});}
-            public void onError(String id){onDone(id);}
+            public void onError(String id){main.post(()->{if(id.equals("u"+turn)){append("صدا","خطای موتور فارسی گوشی");finishTurn(turn);}});}
         });
         refresh();idle();
     }
@@ -87,7 +89,7 @@ public class MainActivity extends AppCompatActivity {
     @Override protected void onPause(){foreground=false;lock();super.onPause();}
     @Override protected void onDestroy(){
         main.removeCallbacksAndMessages(null);audio.execute(voice::close);audio.shutdown();io.shutdownNow();
-        tts.shutdown();super.onDestroy();
+        playback.shutdownNow();tts.shutdown();super.onDestroy();
     }
     private boolean micReady(){return !busy&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED;}
     private void idle(){
@@ -97,7 +99,7 @@ public class MainActivity extends AppCompatActivity {
         conversation=null;
         hint.setText("برای شروع، فرمان تکی یا گفت‌وگوی پیوسته را بزنید");
     }
-    private void stopVoice(){++turn;if(tts!=null)tts.stop();idle();}
+    private void stopVoice(){++turn;if(cloud!=null){cloud.cancel();cloud=null;}if(tts!=null)tts.stop();idle();}
     private void toggle(boolean repeat){
         if(busy){stopVoice();return;}
         if(!micReady()){requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},21);return;}
@@ -114,7 +116,7 @@ public class MainActivity extends AppCompatActivity {
         if(!foreground||!busy)return;
         final int t=++turn;
         hint.setText("آماده‌سازی گفتار فارسی روی گوشی…");
-        main.postDelayed(()->{if(turn==t){stopVoice();hint.setText("مهلت پاسخ تمام شد");}},65000);
+        main.postDelayed(()->{if(t==turn){stopVoice();append("زمان","مهلت پاسخ تمام شد");hint.setText("مهلت پاسخ تمام شد");}},120000);
         audio.execute(()->{
             try{
                 String text=voice.listen(getApplicationContext(),new PersianVoice.Turn(){
@@ -124,9 +126,9 @@ public class MainActivity extends AppCompatActivity {
                 main.post(()->{
                     if(t!=turn||!foreground||text==null)return;
                     if(!hasWindowFocus()){stopVoice();return;}
-                    if(text.isEmpty()){finishTurn(t);return;}
+                    if(text.isEmpty()){if(!continuous)append("گفتار","متنی تشخیص داده نشد؛ دوباره صحبت کنید");finishTurn(t);return;}
                     if(text.matches("(پایان گفتگو|پایان گفت و گو|توقف گفتگو|خداحافظ)")){stopVoice();return;}
-                    append("شما",text);handle(t,text);
+                    append("شما",text);handle(t,CommandGate.normalize(text));
                 });
             }catch(Exception|LinkageError e){main.post(()->{if(t==turn){stopVoice();hint.setText("خطای موتور گفتار یا میکروفون: "+e.getClass().getSimpleName());}});}
         });
@@ -142,8 +144,33 @@ public class MainActivity extends AppCompatActivity {
     private void reply(int t,String text){
         if(turn!=t||!foreground)return;
         append("دستیار",text);hint.setText("پاسخ دستیار");
-        if(canSpeak&&prefs.getBoolean(TALK,true)&&tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"u"+t)==TextToSpeech.SUCCESS)return;
-        finishTurn(t);
+        if(!prefs.getBoolean(TALK,true)){finishTurn(t);return;}
+        speak(t,text,prefs.getInt("engine71",0));
+    }
+    private void speak(int t,String text,int mode){
+        if(t!=turn||!foreground)return;
+        if(mode>=2){
+            try{if(canSpeak&&tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"u"+t)==TextToSpeech.SUCCESS)return;}
+            catch(RuntimeException ignored){}
+            append("صدا","صدای آفلاین فارسی گوشی در دسترس نیست");finishTurn(t);return;
+        }
+        String api;
+        try{api=key();}catch(Exception e){api="";}
+        if(api.isEmpty()){append("صدا","برای صدای آنلاین کلید Gemini لازم است");speak(t,text,2);return;}
+        final String token=api;
+        boolean live=mode==0;
+        String model=live?prefs.getString("live71",ReplyVoice.LIVE):prefs.getString("flash71",ReplyVoice.FLASH);
+        hint.setText("در حال تولید صدا • "+model);
+        ReplyVoice task=new ReplyVoice();cloud=task;
+        playback.execute(()->{
+            String error=task.speak(live,token,model,text);
+            main.post(()->{
+                if(turn!=t||!foreground)return;
+                cloud=null;
+                if(error==null){append("صدا",model+" • پایان پخش");finishTurn(t);}
+                else{append("صدا",model+" • "+error);speak(t,text,mode+1);}
+            });
+        });
     }
     private String key() throws Exception{return PrivateSettings.open(SECRET,prefs.getString(SECRET,""));}
     private void handle(int t,String text){
@@ -153,7 +180,7 @@ public class MainActivity extends AppCompatActivity {
         boolean command=CommandGate.request(text);
         if(command&&prefs.getBoolean(FAST,true)){
             JSONObject local=LocalCommandParser.tryParse(text);
-            if(local!=null){process(t,text,local);return;}
+            if(local!=null&&CommandGate.valid(text,local.optJSONArray("actions"))){process(t,text,local);return;}
         }
         String api;
         try{api=key();}catch(Exception e){reply(t,"کلید قابل خواندن نیست");return;}
@@ -166,7 +193,7 @@ public class MainActivity extends AppCompatActivity {
             try{
                 JSONObject response=agent.send("",api,model,text,snapshot);
                 main.post(()->{if(t==turn)process(t,text,response);});
-            }catch(Exception e){main.post(()->reply(t,"پاسخ Gemini دریافت نشد؛ کلید، مدل و اینترنت را بررسی کنید"));}
+            }catch(Exception e){String reason=e instanceof java.net.SocketTimeoutException?"اتمام مهلت":e.getClass()==Exception.class?e.getMessage():e.getClass().getSimpleName();main.post(()->reply(t,"خطای Gemini: "+reason));}
         });
     }
     private void process(int t,String text,JSONObject result){
@@ -174,7 +201,7 @@ public class MainActivity extends AppCompatActivity {
         JSONArray actions=result.optJSONArray("actions");
         if(actions==null){reply(t,"پاسخ نامعتبر است");return;}
         if(actions.length()==0){reply(t,result.optString("reply","پاسخی دریافت نشد"));return;}
-        if(!CommandGate.valid(text,actions)){reply(t,"فرمان نامعتبر یا غیرمجاز است");return;}
+        if(!CommandGate.valid(text,actions)){reply(t,CommandGate.request(text)?"پیشنهاد مدل با دستگاه، تعداد یا جزئیات فرمان سازگار نبود؛ اجرا نشد":"فرمان صریح تشخیص ندادم. مثلاً بگو چراغ رو روشن کن");return;}
         String ip=prefs.getString(IP,"");
         if(ip.isEmpty()){reply(t,"آدرس برد تنظیم نشده است");return;}
         io.execute(()->{
@@ -212,11 +239,20 @@ public class MainActivity extends AppCompatActivity {
         CheckBox fast=v.findViewById(R.id.cbFastLocal),talk=v.findViewById(R.id.cbSpeakReply);
 
         fast.setChecked(prefs.getBoolean(FAST,true));talk.setChecked(prefs.getBoolean(TALK,true));
-        settings=new AlertDialog.Builder(this).setTitle("تنظیمات خانه").setView(v).setNegativeButton("انصراف",null).setPositiveButton("ذخیره",null).show();
+        Spinner engine=v.findViewById(R.id.engine);
+        engine.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"خودکار: Live سپس Flash سپس گوشی","Flash TTS سپس گوشی","فقط صدای آفلاین گوشی"}));
+        engine.setSelection(prefs.getInt("engine71",0));
+        EditText live=v.findViewById(R.id.liveModel),flash=v.findViewById(R.id.flashModel);
+        live.setText(prefs.getString("live71",ReplyVoice.LIVE));flash.setText(prefs.getString("flash71",ReplyVoice.FLASH));
+        settings=new AlertDialog.Builder(this).setTitle("تنظیمات خانه").setView(v).setNegativeButton("انصراف",null).setPositiveButton("ذخیره",null).create();
+        settings.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);settings.show();
         View.OnClickListener save=button->{
             String host=ip.getText().toString().trim();
             if(!host.isEmpty()&&!android.util.Patterns.IP_ADDRESS.matcher(host).matches()){ip.setError("فقط IP برد بدون http وارد شود");return;}
             try{prefs.edit().putString(SECRET,PrivateSettings.seal(SECRET,api.getText().toString().trim())).remove("google_api_key")
+                .putInt("engine71",engine.getSelectedItemPosition())
+                .putString("live71",live.getText().toString().trim().isEmpty()?ReplyVoice.LIVE:live.getText().toString().trim())
+                .putString("flash71",flash.getText().toString().trim().isEmpty()?ReplyVoice.FLASH:flash.getText().toString().trim())
                 .putString(IP,host).putString(MODEL,model.getText().toString().trim()).putBoolean(FAST,fast.isChecked()).putBoolean(TALK,talk.isChecked())
                 .apply();}
             catch(Exception e){api.setError("خطای ذخیره امن");return;}

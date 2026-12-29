@@ -3,6 +3,16 @@ import org.junit.Test;
 import org.json.*;
 import static org.junit.Assert.*;
 public class CommandGateTest {
+    @Test public void colloquialCommands(){
+        for(String raw:new String[]{"چراغو روشن کن","لطفاً کولرو خاموشش کن","لامپرو روشنکن لطفا","نور رو یه کم کم کن","كولر را خاموش کنین"}){
+            String t=CommandGate.normalize(raw);
+            assertTrue(t,CommandGate.valid(t,LocalCommandParser.tryParse(t).optJSONArray("actions")));
+        }
+    }
+    @Test public void colloquialRefusals(){
+        for(String raw:new String[]{"چراغو روشن نکن","کولرو خاموش کن؟","چرا چراغو روشن کن","اگه شد چراغو روشن کن"})
+            assertFalse(raw,CommandGate.request(CommandGate.normalize(raw)));
+    }
     @Test public void localCommands() throws Exception{
         for(String t:new String[]{"چراغ رو روشن کن","کولر را خاموش کن","چراغ رو قرمز کن","نور را کم کن"})
             {

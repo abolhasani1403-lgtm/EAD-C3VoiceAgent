@@ -5,7 +5,11 @@
         <EditText android:id="@+id/etApiKey" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Gemini API key" android:textDirection="ltr" android:inputType="textPassword" android:saveEnabled="false" android:importantForAutofill="no" />
         <EditText android:id="@+id/etModelName" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="نام مدل متنی Gemini" android:textDirection="ltr" android:inputType="textNoSuggestions" />
         <CheckBox android:id="@+id/cbFastLocal" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="اولویت با اجرای محلی فرمان‌های ساده" />
-        <CheckBox android:id="@+id/cbSpeakReply" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="پخش پاسخ با صدای آفلاین فارسی در صورت وجود" />
+        <CheckBox android:id="@+id/cbSpeakReply" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="پخش پاسخ صوتی" />
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="حالت آنلاین متن پاسخ را حتی برای فرمان محلی به گوگل می‌فرستد، نه صدای شما را. ممکن است هزینه داشته باشد." />
+        <Spinner android:id="@+id/engine" android:layout_width="match_parent" android:layout_height="52dp" />
+        <EditText android:id="@+id/liveModel" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Live model" android:inputType="textNoSuggestions" android:textDirection="ltr" />
+        <EditText android:id="@+id/flashModel" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Flash TTS model" android:inputType="textNoSuggestions" android:textDirection="ltr" />
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="وقتی میکروفون فعال است، همه می‌توانند فرمان بدهند. گفت‌وگوی پیوسته بین گویندگان مشترک است." />
     </LinearLayout>
 </ScrollView>

@@ -35,9 +35,7 @@ public class GeminiRestAgent {
         if (code == 401 || code == 403) return "کلید API نامعتبر است (HTTP " + code + ")";
         if (code == 404) return "آدرس یا نام مدل پیدا نشد (HTTP 404)";
         if (code == 429) return "محدودیت تعداد درخواست یا اعتبار (HTTP 429)";
-        String clean = body == null ? "" : body.replaceAll("\\s+", " ").trim();
-        if (clean.length() > 180) clean = clean.substring(0, 180) + "...";
-        return "HTTP " + code + (clean.isEmpty() ? "" : ": " + clean);
+        return "HTTP " + code;
     }
 
     public JSONObject send(String notes, String apiKey, String modelName, String userText, JSONObject currentState) throws Exception {

@@ -8,6 +8,15 @@ final class CommandGate {
     private static final String LAMP="چراغ|لامپ|نور|روشنایی", AC="کولر|تهویه";
     private static final String COLORS="قرمز|سرخ|آبی|سبز|نارنجی|زرد|بنفش|صورتی|فیروزه|سفید|آفتابی|گرم";
     private static boolean has(String t,String words){return (" "+t+" ").matches(".* (?:"+words+") .*");}
+    static String normalize(String raw){
+        return raw.replace('ي','ی').replace('ك','ک').replace('‌',' ')
+            .replaceAll("[ًَُِّْ،,!.]"," ").trim().replaceAll("\\s+"," ")
+            .replaceAll("(?<!\\S)(چراغ|لامپ|کولر|نور|تهویه)(?:و|رو)(?= |$)","$1 رو")
+            .replaceAll("(?<!\\S)(روشن|خاموش)(?:ش|شون)?(کن|بکن|کنید)(?= |$)","$1 $2")
+            .replaceAll("(?<!\\S)(روشن|خاموش)ش(?= |$)","$1")
+            .replaceAll("^لطفا | لطفا$","").replaceAll(" کنین$"," کنید")
+            .replaceAll(" (یه کم|یکم|یه ذره) (کم|زیاد) "," $2 ");
+    }
     static boolean request(String t){
         if(t.length()>100||t.matches(".*(نکن|نزن|نباش|نمی|نشه|نذار|ندار|نگیر|نباید|اگر|مثلا|چطور|آیا|وضعیت|میشه|است|بود|بگو|؟|\\?).*"))return false;
         String vocabulary=LAMP+"|"+AC+"|"+COLORS+"|رو|را|لطفا|و|کن|بکن|کنید|بذار|بگذار|بزن|بشه|بده|بیار|روشن|خاموش|شدت|رنگ|کم|زیاد|پایین|بالا|بیشتر|کمتر|افزایش|کاهش|روی|به|درصد|[۰-۹0-9]+|بیست|پنج|پنجاه|هفتاد|صد";
